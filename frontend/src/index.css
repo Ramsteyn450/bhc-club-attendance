@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bhc-dark-bg: #090d16;
+    --bhc-dark-surface: #111c35;
+    --bhc-dark-card: #162345;
+    --bhc-dark-border: #23355d;
+    --bhc-navy-primary: #0B192E;
+    
+    /* BHC ERP Accent Palette */
+    --bhc-purple: #7c3aed;
+    --bhc-purple-hover: #6d28d9;
+    --bhc-purple-light: #8b5cf6;
+    --bhc-cyan: #06b6d4;
+    --bhc-blue: #3b82f6;
+    --bhc-emerald: #10b981;
+    --bhc-amber: #f59e0b;
+    --bhc-rose: #ef4444;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    background-color: var(--bhc-dark-bg);
+    color: #f8fafc;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+    margin: 0;
+    padding: 0;
+  }
+
+  svg {
+    max-width: 100%;
+    max-height: 100%;
+  }
+}
+
+/* Custom BHC ERP Dark Theme Helper Utilities */
+.bg-bhc-dark { background-color: #090d16 !important; }
+.bg-bhc-surface { background-color: #111c35 !important; }
+.bg-bhc-card { background-color: #162345 !important; }
+.bg-bhc-purple { background-color: #7c3aed !important; }
+.bg-bhc-cyan { background-color: #06b6d4 !important; }
+
+.text-bhc-purple { color: #8b5cf6 !important; }
+.text-bhc-cyan { color: #06b6d4 !important; }
+.text-bhc-emerald { color: #10b981 !important; }
+
+.border-bhc-dark { border-color: #23355d !important; }
+.border-bhc-purple { border-color: #7c3aed !important; }
+
+/* SVG Safety Rule */
+svg.lucide {
+  width: 1.25rem;
+  height: 1.25rem;
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+/* Print Specific Rules for Official BHC OD Form */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #printable-bhc-form, #printable-bhc-form * {
+    visibility: visible;
+  }
+  #printable-bhc-form {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    padding: 20px;
+    background: white !important;
+    color: black !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
