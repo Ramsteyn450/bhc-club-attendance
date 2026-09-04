@@ -39,11 +39,18 @@ def init_db(app):
             db.create_all()
             seed_data()
         except Exception as e:
-            print("Database initialization note:", str(e))
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
+            print("[DATABASE INIT NOTE]:", str(e))
 
 def seed_data():
-    if User.query.first():
-        return # Already seeded
+    try:
+        if User.query.first():
+            return # Already seeded
+    except Exception:
+        db.create_all()
 
     print("Seeding database with 32 BHC Clubs, 32 Admins, 4 Coordinators, 1 Super Admin, 640 Dummy Students, and 96 Allocated Programs (3-5 per club)...")
 

@@ -8,13 +8,35 @@ auth_bp = Blueprint('auth', __name__, url_prefix='/api/auth')
 @auth_bp.route('/login', methods=['POST'])
 def login():
     data = request.get_json() or {}
-    email = data.get('email', '').strip().lower()
-    password = data.get('password', '')
+    raw_identifier = str(data.get('email', '')).strip().lower()
+    password = str(data.get('password', '')).strip()
 
-    if not email or not password:
-        return jsonify({'message': 'Email and password are required'}), 400
+    if not raw_identifier or not password:
+        return jsonify({'message': 'Email/User ID and password are required'}), 400
 
-    user = User.query.filter_by(email=email).first()
+    # Auto-normalize username to institutional email if domain omitted
+    if '@' not in raw_identifier:
+        email = f"{raw_identifier}@bhc.edu.in"
+    else:
+        email = raw_identifier
+
+    # Self-healing database check: if tables or users missing, initialize & seed immediately
+    try:
+        user = User.query.filter_by(email=email).first()
+        if not user:
+            # Check if database is empty and auto-seed
+            from database import seed_data
+            if not User.query.first():
+                db.create_all()
+                seed_data()
+                user = User.query.filter_by(email=email).first()
+    except Exception as db_err:
+        print("[DATABASE AUTO-INIT ERROR]:", db_err)
+        from database import init_db
+        from flask import current_app
+        init_db(current_app)
+        user = User.query.filter_by(email=email).first()
+
     if not user or not user.check_password(password):
         return jsonify({'message': 'Invalid credentials. Please check your registered email and password.'}), 401
 
