@@ -7,7 +7,7 @@ from datetime import datetime, date, time, timedelta
 from flask import Blueprint, request, jsonify, current_app
 from werkzeug.utils import secure_filename
 from sqlalchemy.exc import IntegrityError
-from models import db, Club, Student, Event, AttendanceSession, AttendanceRecord, ActivityLog, IST, parse_event_start_time
+from models import db, Club, Student, Event, AttendanceSession, AttendanceRecord, AttendanceCorrection, DispatchRecord, ActivityLog, IST, parse_event_start_time
 from utils.auth import get_current_user, role_required, enforce_club_access
 import openpyxl
 
@@ -638,3 +638,176 @@ def edit_club_event(event_id):
     db.session.commit()
 
     return jsonify({'message': f"Program '{event.title}' updated successfully.", 'event': event.to_dict()}), 200
+
+# 9. DELETE / ARCHIVE PROGRAM — STRICT HISTORICAL PRESERVATION & PENDING CORRECTION RULES
+@club_bp.route('/events/<int:event_id>', methods=['DELETE'])
+@role_required(['SUPER_ADMIN', 'CLUB_ADMIN'])
+def delete_club_event(event_id):
+    current_user = get_current_user()
+    event = Event.query.get(event_id)
+    if not event:
+        return jsonify({'message': 'Program record not found'}), 404
+
+    # Backend club ownership check for Club Admin
+    authorized, err_msg = enforce_club_access(event.club_id)
+    if not authorized:
+        return jsonify({'message': err_msg}), 403
+
+    # RULE: Pending correction requests must prevent destructive deletion
+    sessions = AttendanceSession.query.filter_by(event_id=event.id).all()
+    session_ids = [s.id for s in sessions]
+    records = AttendanceRecord.query.filter(AttendanceRecord.session_id.in_(session_ids)).all() if session_ids else []
+    record_ids = [r.id for r in records]
+
+    if record_ids:
+        pending_corrections = AttendanceCorrection.query.filter(
+            AttendanceCorrection.record_id.in_(record_ids),
+            AttendanceCorrection.review_status == 'PENDING'
+        ).count()
+        if pending_corrections > 0:
+            return jsonify({
+                'code': 'PENDING_CORRECTIONS_EXIST',
+                'message': 'Cannot delete or cancel program while correction requests are pending Coordinator review.'
+            }), 400
+
+    # Check for attendance history or dispatch history
+    has_attendance = len(records) > 0
+    has_dispatches = DispatchRecord.query.filter_by(event_id=event.id).count() > 0
+
+    if has_attendance or has_dispatches:
+        # DO NOT hard delete. Soft delete/archive/cancel to keep historical data safe.
+        event.status = 'CANCELLED'
+        db.session.commit()
+
+        log = ActivityLog(
+            user_id=current_user.id,
+            action="ARCHIVE_CANCEL_PROGRAM",
+            details=f"Program '{event.title}' (ID {event.id}) archived/cancelled. Historical attendance records preserved."
+        )
+        db.session.add(log)
+        db.session.commit()
+
+        return jsonify({
+            'action': 'ARCHIVED',
+            'message': f"Program '{event.title}' has attendance history and has been archived/cancelled to preserve historical records.",
+            'event': event.to_dict()
+        }), 200
+    else:
+        # Clean program with NO history: permanent delete allowed
+        event_title = event.title
+        club_id = event.club_id
+        db.session.delete(event)
+        db.session.commit()
+
+        log = ActivityLog(
+            user_id=current_user.id,
+            action="DELETE_PROGRAM",
+            details=f"Program '{event_title}' (ID {event_id}) permanently deleted (no attendance history)."
+        )
+        db.session.add(log)
+        db.session.commit()
+
+        return jsonify({
+            'action': 'DELETED',
+            'message': f"Program '{event_title}' deleted successfully."
+        }), 200
+
+# 10. DELETE / REMOVE MEMBER — STRICT ATTENDANCE HISTORY INTEGRITY
+@club_bp.route('/members/<int:student_id>', methods=['DELETE'])
+@role_required(['SUPER_ADMIN', 'CLUB_ADMIN'])
+def delete_member(student_id):
+    current_user = get_current_user()
+    student = Student.query.get(student_id)
+    if not student:
+        return jsonify({'message': 'Student record not found'}), 404
+
+    authorized, err_msg = enforce_club_access(student.club_id)
+    if not authorized:
+        return jsonify({'message': err_msg}), 403
+
+    # Check if student has attendance records
+    has_attendance = AttendanceRecord.query.filter_by(student_id=student.id).count() > 0
+
+    if has_attendance:
+        # Preserve historical integrity — soft-delete/deactivate
+        student.status = 'INACTIVE'
+        db.session.commit()
+
+        log = ActivityLog(
+            user_id=current_user.id,
+            action="DEACTIVATE_STUDENT_MEMBER",
+            details=f"Student {student.student_name} ({student.roll_number}) marked INACTIVE to preserve historical attendance."
+        )
+        db.session.add(log)
+        db.session.commit()
+
+        return jsonify({
+            'action': 'DEACTIVATED',
+            'message': f"Student has existing attendance history. Student status marked INACTIVE to preserve records.",
+            'student': student.to_dict()
+        }), 200
+    else:
+        student_name = student.student_name
+        roll_no = student.roll_number
+        club_id = student.club_id
+        db.session.delete(student)
+        db.session.commit()
+
+        log = ActivityLog(
+            user_id=current_user.id,
+            action="DELETE_STUDENT_MEMBER",
+            details=f"Student {student_name} ({roll_no}) deleted from Club ID {club_id} (no attendance history)."
+        )
+        db.session.add(log)
+        db.session.commit()
+
+        return jsonify({
+            'action': 'DELETED',
+            'message': f"Student {student_name} ({roll_no}) removed successfully."
+        }), 200
+
+# 11. STUDENT PROFILE SEARCH — REAL DATABASE ATTENDANCE HISTORY
+@club_bp.route('/student-profile/<string:roll_number>', methods=['GET'])
+@role_required(['SUPER_ADMIN', 'CLUB_ADMIN', 'COORDINATOR'])
+def get_student_profile(roll_number):
+    clean_roll = roll_number.strip().upper()
+    students = Student.query.filter_by(roll_number=clean_roll).all()
+    if not students:
+        return jsonify({'message': f"No student records found for Roll Number '{clean_roll}'"}), 404
+
+    primary_student = students[0]
+    enrolled_club_names = [s.club.name for s in students if s.club]
+
+    # Aggregate attendance records across all enrolled clubs
+    student_ids = [s.id for s in students]
+    records = AttendanceRecord.query.filter(AttendanceRecord.student_id.in_(student_ids))\
+        .order_by(AttendanceRecord.marked_at.desc()).all()
+
+    total_programs = len(records)
+    present_count = len([r for r in records if r.status == 'PRESENT'])
+    absent_count = len([r for r in records if r.status == 'ABSENT'])
+    pct = round((present_count / total_programs * 100), 1) if total_programs > 0 else 0.0
+
+    history = []
+    for r in records:
+        ev = r.session.event if r.session else None
+        history.append({
+            'event_title': ev.title if ev else 'Program',
+            'club_name': ev.club.name if ev and ev.club else '',
+            'event_date': str(ev.event_date) if ev else '',
+            'status': r.status,
+            'marked_at': r.marked_at.strftime('%Y-%m-%d %H:%M') if r.marked_at else ''
+        })
+
+    student_data = primary_student.to_dict()
+    student_data['total_programs'] = total_programs
+    student_data['attended_count'] = present_count
+    student_data['missed_count'] = absent_count
+    student_data['attendance_percentage'] = pct
+
+    return jsonify({
+        'student': student_data,
+        'clubs_enrolled': enrolled_club_names,
+        'attendance_history': history
+    }), 200
+

@@ -65,38 +65,27 @@ def seed_data():
     super_admin.set_password("SuperAdmin@Bhc2026")
     db.session.add(super_admin)
 
-    # 1b. Personal Super Admin Account
-    personal_admin = User(
-        full_name="Administrator (Primary)",
-        email="rr4325812@gmail.com",
-        role="SUPER_ADMIN",
-        club_id=None,
-        is_active=True
-    )
-    personal_admin.set_password("SuperAdmin@Bhc2026")
-    db.session.add(personal_admin)
-
-    # 2. Four Coordinators
-    coord_names = [
-        "Dr. V. Anand (Coordinator 01 - Deanery)",
-        "Prof. R. Christopher (Coordinator 02 - Overall)",
-        "Dr. M. Senthil (Coordinator 03 - Extension)",
-        "Dr. K. Rajan (Coordinator 04 - Student Affairs)"
+    # 2. Four Coordinators (Distinct passwords for each)
+    coord_info = [
+        ("Dr. V. Anand (Coordinator 01 - Deanery)", "coordinator01@bhc.edu.in", "Coord01@Dean2026"),
+        ("Prof. R. Christopher (Coordinator 02 - Overall)", "coordinator02@bhc.edu.in", "Coord02@Club2026"),
+        ("Dr. M. Senthil (Coordinator 03 - Extension)", "coordinator03@bhc.edu.in", "Coord03@Extn2026"),
+        ("Dr. K. Rajan (Coordinator 04 - Student Affairs)", "coordinator04@bhc.edu.in", "Coord04@Stud2026")
     ]
-    for idx in range(1, 5):
+    for c_name, c_mail, c_pass in coord_info:
         coord = User(
-            full_name=coord_names[idx - 1],
-            email=f"coordinator{idx:02d}@bhc.edu.in",
+            full_name=c_name,
+            email=c_mail,
             role="COORDINATOR",
             club_id=None,
             is_active=True
         )
-        coord.set_password("Coord@Bhc2026")
+        coord.set_password(c_pass)
         db.session.add(coord)
 
     db.session.flush()
 
-    # 3. Create 32 Clubs & 32 Club Admins
+    # 3. Create 32 Clubs & 32 Club Admins (Distinct passwords: Club01@Bhc2026 ... Club32@Bhc2026)
     clubs_list = []
     for idx in range(1, 33):
         club_code = f"CLUB-{idx:02d}"
@@ -123,7 +112,7 @@ def seed_data():
             club_id=club.id,
             is_active=True
         )
-        club_admin.set_password("ClubAdmin@2026")
+        club_admin.set_password(f"Club{idx:02d}@Bhc2026")
         db.session.add(club_admin)
 
     db.session.flush()

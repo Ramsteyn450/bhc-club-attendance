@@ -15,26 +15,6 @@ def sanitize_filename(name):
     clean = re.sub(r'[^a-zA-Z0-9_\-]', '_', str(name))
     return re.sub(r'_+', '_', clean).strip('_')
 
-# Demo Correction Requests Store for Coordinator Workflow
-CORRECTION_REQUESTS = [
-    {
-        'id': 501,
-        'club_id': 1,
-        'club_name': 'Club 01',
-        'event_id': 101,
-        'event_title': 'Club 01 - Orientation Programme 2026',
-        'event_date': '2026-08-10',
-        'student_id': 5,
-        'student_name': 'Suresh Subramanian',
-        'roll_number': '231101005',
-        'current_status': 'ABSENT',
-        'requested_status': 'PRESENT',
-        'reason': 'Student was present at medical camp desk duty during roll call',
-        'submitted_by': 'Staff In-Charge (Club 01)',
-        'submitted_at': '2026-08-11 10:30',
-        'status': 'PENDING'
-    }
-]
 
 # 1. Dedicated Attendance Sheet PDF Endpoint (2 Signatures)
 @report_bp.route('/attendance-sheet-pdf/<int:event_id>', methods=['GET'])
@@ -512,16 +492,16 @@ def coordinator_analytics():
             'club_name': c.name,
             'category': c.category,
             'admin_name': c.club_admins[0].full_name if c.club_admins else f"Staff In-Charge ({c.name})",
-            'total_members': total_m if total_m > 0 else 15,
-            'active_members': active_m if active_m > 0 else 15,
-            'total_events': total_e if total_e > 0 else 2,
+            'total_members': total_m,
+            'active_members': active_m,
+            'total_events': total_e,
             'total_attendance_sessions': len(c.events),
             'total_present': present_c if all_records else 0,
             'total_absent': absent_c if all_records else 0,
             'overall_attendance_percentage': round(pct, 1),
             'average_program_attendance': round(pct, 1),
-            'most_recent_program': last_event.title if last_event else f"{c.name} Orientation Drive",
-            'upcoming_program': upcoming_event.title if upcoming_event else f"{c.name} Extension Workshop"
+            'most_recent_program': last_event.title if last_event else 'None',
+            'upcoming_program': upcoming_event.title if upcoming_event else 'None'
         })
 
     return jsonify({'clubs_analytics': analytics}), 200
@@ -531,9 +511,7 @@ def coordinator_analytics():
 @role_required(['SUPER_ADMIN', 'COORDINATOR'])
 def get_correction_requests():
     db_corrections = AttendanceCorrection.query.order_by(AttendanceCorrection.requested_at.desc()).all()
-    if db_corrections:
-        return jsonify([c.to_dict() for c in db_corrections]), 200
-    return jsonify(CORRECTION_REQUESTS), 200
+    return jsonify([c.to_dict() for c in db_corrections]), 200
 
 @report_bp.route('/correction-requests/<int:req_id>/action', methods=['POST'])
 @role_required(['SUPER_ADMIN', 'COORDINATOR'])
@@ -545,82 +523,125 @@ def handle_correction_action(req_id):
     decision_status = 'APPROVED' if action == 'APPROVE' else 'REJECTED'
 
     correction = AttendanceCorrection.query.get(req_id)
-    if correction:
-        correction.review_status = decision_status
-        correction.reviewed_by_user_id = current_user.id if current_user else 1
-        correction.reviewed_at = datetime.utcnow()
-
-        event = correction.record.session.event if correction.record and correction.record.session else None
-        student = correction.record.student if correction.record else None
-        student_name = student.student_name if student else 'Student'
-        roll_no = student.roll_number if student else ''
-        event_title = event.title if event else 'Program'
-        club_id = event.club_id if event else None
-
-        if action == 'APPROVE' and correction.record:
-            correction.record.status = correction.requested_status
-            correction.record.marked_at = datetime.utcnow()
-
-        # Send in-app notification to the Club Admin who submitted or belongs to the club
-        recipient_id = correction.requested_by_user_id
-        if not recipient_id and club_id:
-            club_admin = User.query.filter_by(club_id=club_id, role='CLUB_ADMIN', is_active=True).first()
-            if club_admin:
-                recipient_id = club_admin.id
-
-        if recipient_id:
-            notif_type = 'CORRECTION_APPROVED' if action == 'APPROVE' else 'CORRECTION_REJECTED'
-            notif_title = f"Attendance Correction {decision_status.title()}"
-            if action == 'APPROVE':
-                msg = f"Attendance correction for {student_name} ({roll_no}) in '{event_title}' was APPROVED by Coordinator."
-            else:
-                reason_text = f" Reason: {rejection_reason}" if rejection_reason else ""
-                msg = f"Attendance correction for {student_name} ({roll_no}) in '{event_title}' was REJECTED by Coordinator.{reason_text}"
-
-            notif = Notification(
-                recipient_user_id=recipient_id,
-                type=notif_type,
-                title=notif_title,
-                message=msg,
-                club_id=club_id,
-                program_id=event.id if event else None,
-                student_id=student.id if student else None,
-                correction_request_id=correction.id,
-                is_read=False
-            )
-            db.session.add(notif)
-
-        log = ActivityLog(
-            user_id=current_user.id if current_user else 1,
-            action=f"CORRECTION_REQUEST_{decision_status}",
-            details=f"Coordinator reviewed correction request #{req_id} for student {student_name} ({roll_no}) -> {decision_status}. {('Reason: ' + rejection_reason) if rejection_reason else ''}"
-        )
-        db.session.add(log)
-        db.session.commit()
-
-        return jsonify({
-            'message': f'Correction request #{req_id} has been {decision_status}. Attendance record updated, Club Admin notified, and audit log created.',
-            'correction': correction.to_dict()
-        }), 200
-
-    item = next((r for r in CORRECTION_REQUESTS if r['id'] == req_id), None)
-    if not item:
+    if not correction:
         return jsonify({'message': 'Correction request not found'}), 404
 
-    item['status'] = decision_status
+    correction.review_status = decision_status
+    correction.reviewed_by_user_id = current_user.id if current_user else 1
+    correction.reviewed_at = datetime.utcnow()
 
-    if action == 'APPROVE':
-        rec = AttendanceRecord.query.filter_by(student_id=item['student_id']).first()
-        if rec:
-            rec.status = item['requested_status']
-            db.session.commit()
+    event = correction.record.session.event if correction.record and correction.record.session else None
+    student = correction.record.student if correction.record else None
+    student_name = student.student_name if student else 'Student'
+    roll_no = student.roll_number if student else ''
+    event_title = event.title if event else 'Program'
+    club_id = event.club_id if event else None
+
+    if action == 'APPROVE' and correction.record:
+        correction.record.status = correction.requested_status
+        correction.record.marked_at = datetime.utcnow()
+
+    # Send in-app notification to the Club Admin who submitted or belongs to the club
+    recipient_id = correction.requested_by_user_id
+    if not recipient_id and club_id:
+        club_admin = User.query.filter_by(club_id=club_id, role='CLUB_ADMIN', is_active=True).first()
+        if club_admin:
+            recipient_id = club_admin.id
+
+    if recipient_id:
+        notif_type = 'CORRECTION_APPROVED' if action == 'APPROVE' else 'CORRECTION_REJECTED'
+        notif_title = f"Attendance Correction {decision_status.title()}"
+        if action == 'APPROVE':
+            msg = f"Attendance correction for {student_name} ({roll_no}) in '{event_title}' was APPROVED by Coordinator."
+        else:
+            reason_text = f" Reason: {rejection_reason}" if rejection_reason else ""
+            msg = f"Attendance correction for {student_name} ({roll_no}) in '{event_title}' was REJECTED by Coordinator.{reason_text}"
+
+        notif = Notification(
+            recipient_user_id=recipient_id,
+            type=notif_type,
+            title=notif_title,
+            message=msg,
+            club_id=club_id,
+            program_id=event.id if event else None,
+            student_id=student.id if student else None,
+            correction_request_id=correction.id,
+            is_read=False
+        )
+        db.session.add(notif)
 
     log = ActivityLog(
         user_id=current_user.id if current_user else 1,
         action=f"CORRECTION_REQUEST_{decision_status}",
-        details=f"{decision_status} correction request #{req_id} for student {item['student_name']} ({item['roll_number']}) in {item['club_name']}."
+        details=f"Coordinator reviewed correction request #{req_id} for student {student_name} ({roll_no}) -> {decision_status}. {('Reason: ' + rejection_reason) if rejection_reason else ''}"
     )
     db.session.add(log)
     db.session.commit()
 
-    return jsonify({'message': f'Correction request #{req_id} has been {decision_status}. Audit log created.', 'request': item}), 200
+    return jsonify({
+        'message': f'Correction request #{req_id} has been {decision_status}. Attendance record updated, Club Admin notified, and audit log created.',
+        'correction': correction.to_dict()
+    }), 200
+
+# 9. REAL DATABASE ANALYTICS METADATA (DEPARTMENT & MONTHLY AGGREGATIONS)
+@report_bp.route('/analytics-meta', methods=['GET'])
+@role_required(['SUPER_ADMIN', 'CLUB_ADMIN', 'COORDINATOR'])
+def get_analytics_meta():
+    students = Student.query.all()
+    events = Event.query.all()
+    records = AttendanceRecord.query.all()
+
+    # Department breakdown from live records
+    dept_map = {}
+    for st in students:
+        d = st.department or 'General'
+        if d not in dept_map:
+            dept_map[d] = {'department': d, 'members': 0, 'student_ids': []}
+        dept_map[d]['members'] += 1
+        dept_map[d]['student_ids'].append(st.id)
+
+    dept_list = []
+    for d, val in dept_map.items():
+        d_records = AttendanceRecord.query.filter(AttendanceRecord.student_id.in_(val['student_ids'])).all() if val['student_ids'] else []
+        pres = len([r for r in d_records if r.status == 'PRESENT'])
+        tot = len(d_records)
+        pct = round((pres / tot * 100), 1) if tot > 0 else 0.0
+        dept_list.append({
+            'department': d,
+            'members': val['members'],
+            'total_records': tot,
+            'present_count': pres,
+            'absent_count': tot - pres,
+            'attendance_percentage': pct
+        })
+    dept_list.sort(key=lambda x: x['members'], reverse=True)
+
+    # Monthly breakdown from live records
+    months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+    monthly_list = []
+    for m_idx, m_name in enumerate(months, 1):
+        m_events = [e for e in events if hasattr(e.event_date, 'month') and e.event_date.month == m_idx]
+        m_event_ids = [e.id for e in m_events]
+        m_sessions = AttendanceSession.query.filter(AttendanceSession.event_id.in_(m_event_ids)).all() if m_event_ids else []
+        m_session_ids = [s.id for s in m_sessions]
+        m_records = AttendanceRecord.query.filter(AttendanceRecord.session_id.in_(m_session_ids)).all() if m_session_ids else []
+        pres = len([r for r in m_records if r.status == 'PRESENT'])
+        tot = len(m_records)
+        pct = round((pres / tot * 100), 1) if tot > 0 else 0.0
+
+        if len(m_events) > 0 or tot > 0 or m_idx <= datetime.now().month:
+            monthly_list.append({
+                'month': f"{m_name} 2026",
+                'month_name': m_name,
+                'total_programs': len(m_events),
+                'total_records': tot,
+                'present_count': pres,
+                'absent_count': tot - pres,
+                'attendance_percentage': pct
+            })
+
+    return jsonify({
+        'departments': dept_list,
+        'monthly': monthly_list
+    }), 200
+

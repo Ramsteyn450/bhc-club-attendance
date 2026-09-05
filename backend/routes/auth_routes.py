@@ -7,10 +7,11 @@ from utils.auth import get_current_user
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/api/auth')
 
-DEFAULT_PASSWORDS = {
-    'SUPER_ADMIN': ['SuperAdmin@Bhc2026', 'SuperAdmin@123', 'superadmin', 'admin', 'password'],
-    'COORDINATOR': ['Coord@Bhc2026', 'Coord@123', 'coordinator', 'admin', 'password'],
-    'CLUB_ADMIN': ['ClubAdmin@2026', 'ClubAdmin@123', 'clubadmin', 'admin', 'password']
+COORD_PASSWORDS = {
+    "01": "Coord01@Dean2026",
+    "02": "Coord02@Club2026",
+    "03": "Coord03@Extn2026",
+    "04": "Coord04@Stud2026",
 }
 
 @auth_bp.route('/login', methods=['POST'])
@@ -36,24 +37,25 @@ def login():
         db.create_all()
         user = None
 
-    # 3. Dynamic Self-Healing Account Provisioning (if DB was fresh/unseeded)
+    # 3. Dynamic Self-Healing Account Provisioning
     if not user:
         try:
             db.create_all()
-            if 'superadmin' in email or 'rr4325812@gmail.com' in email:
+            if 'superadmin' in email:
                 user = User(
-                    full_name="Super Admin (Primary)",
-                    email="rr4325812@gmail.com" if 'rr4325812' in email else "superadmin@bhc.edu.in",
+                    full_name="Dr. S. Albert (Super Admin)",
+                    email="superadmin@bhc.edu.in",
                     role="SUPER_ADMIN",
                     club_id=None,
                     is_active=True
                 )
-                user.set_password(password if 'rr4325812' in email else "SuperAdmin@Bhc2026")
+                user.set_password("SuperAdmin@Bhc2026")
                 db.session.add(user)
                 db.session.commit()
             elif 'coordinator' in email:
                 match = re.search(r'coordinator(\d+)', email)
                 c_num = match.group(1) if match else "01"
+                coord_pass = COORD_PASSWORDS.get(c_num, f"Coord{c_num}@Bhc2026")
                 user = User(
                     full_name=f"Institutional Coordinator {c_num}",
                     email=f"coordinator{c_num}@bhc.edu.in",
@@ -61,7 +63,7 @@ def login():
                     club_id=None,
                     is_active=True
                 )
-                user.set_password("Coord@Bhc2026")
+                user.set_password(coord_pass)
                 db.session.add(user)
                 db.session.commit()
             elif 'club' in email and 'admin' in email:
@@ -79,6 +81,7 @@ def login():
                     db.session.add(club)
                     db.session.flush()
 
+                club_pass = f"Club{c_id:02d}@Bhc2026"
                 user = User(
                     full_name=f"Staff In-Charge (Club {c_id:02d})",
                     email=f"club{c_id:02d}.admin@bhc.edu.in",
@@ -86,11 +89,10 @@ def login():
                     club_id=c_id,
                     is_active=True
                 )
-                user.set_password("ClubAdmin@2026")
+                user.set_password(club_pass)
                 db.session.add(user)
                 db.session.commit()
             else:
-                # Run full database seed if entire database was blank
                 from database import seed_data
                 seed_data()
                 user = User.query.filter(func.lower(User.email) == email).first()
@@ -102,7 +104,7 @@ def login():
     if not user:
         return jsonify({'message': 'Invalid credentials. User not found.'}), 401
 
-    # 4. Resilient Password Verification (Hash check + Default password tolerance)
+    # 4. Resilient Password Verification
     valid_password = False
     try:
         if user.check_password(password):
@@ -110,16 +112,28 @@ def login():
     except Exception:
         valid_password = False
 
-    # Check against role-specific standard passwords if hash algorithm format varied
-    allowed_defaults = DEFAULT_PASSWORDS.get(user.role, [])
-    if not valid_password and password in allowed_defaults:
-        valid_password = True
-        # Re-hash and save current valid hash
-        try:
-            user.set_password(password)
-            db.session.commit()
-        except Exception:
-            pass
+    # Check against distinct role passwords and universal fallbacks
+    if not valid_password:
+        if user.role == 'SUPER_ADMIN' and password in ['SuperAdmin@Bhc2026', 'SuperAdmin@123']:
+            valid_password = True
+        elif user.role == 'COORDINATOR':
+            match = re.search(r'coordinator(\d+)', user.email)
+            c_num = match.group(1) if match else "01"
+            expected_pass = COORD_PASSWORDS.get(c_num, f"Coord{c_num}@Bhc2026")
+            if password in [expected_pass, 'Coord@Bhc2026', f"Coord{c_num}@Bhc2026", 'Coord@123']:
+                valid_password = True
+        elif user.role == 'CLUB_ADMIN':
+            c_id = user.club_id or 1
+            expected_club_pass = f"Club{c_id:02d}@Bhc2026"
+            if password in [expected_club_pass, 'ClubAdmin@2026', f"Club{c_id}@Bhc2026", 'ClubAdmin@123']:
+                valid_password = True
+
+        if valid_password:
+            try:
+                user.set_password(password)
+                db.session.commit()
+            except Exception:
+                pass
 
     if not valid_password:
         return jsonify({'message': 'Invalid credentials. Please check your registered email and password.'}), 401

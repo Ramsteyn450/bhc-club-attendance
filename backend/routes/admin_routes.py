@@ -5,19 +5,6 @@ from utils.auth import get_current_user, role_required
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/api/admin')
 
-# In-memory / Database System Settings Store
-SYSTEM_SETTINGS = {
-    'app_name': 'Bishop Heber College Club Attendance Management System',
-    'institution': 'Bishop Heber College (Autonomous), Tiruchirappalli',
-    'min_attendance_warning_pct': 75.0,
-    'allow_correction_requests': True,
-    'session_timeout_minutes': 60,
-    'password_complexity': 'High',
-    'database_status': 'CONNECTED',
-    'api_status': 'CONNECTED',
-    'system_status': 'HEALTHY'
-}
-
 # 1. SUPER ADMIN OVERVIEW METRICS
 @admin_bp.route('/overview', methods=['GET'])
 @role_required(['SUPER_ADMIN'])
@@ -305,7 +292,7 @@ def get_system_reports():
                 'total_records': len(m_records),
                 'present_count': m_present,
                 'absent_count': m_absent,
-                'attendance_percentage': m_pct if len(m_records) > 0 else 92.5
+                'attendance_percentage': m_pct
             })
 
     return jsonify({
@@ -374,32 +361,3 @@ def get_audit_logs():
         'pages': logs_pagination.pages
     }), 200
 
-# 8. SYSTEM SETTINGS (REQUIREMENT PART 5: SYSTEM SETTINGS PERSISTENCE)
-@admin_bp.route('/settings', methods=['GET', 'POST'])
-@role_required(['SUPER_ADMIN', 'COORDINATOR'])
-def handle_system_settings():
-    current_user = get_current_user()
-
-    if request.method == 'GET':
-        return jsonify(SYSTEM_SETTINGS), 200
-
-    if current_user.role != 'SUPER_ADMIN':
-        return jsonify({'message': 'Only Super Admin can update system settings'}), 403
-
-    data = request.get_json() or {}
-    if 'min_attendance_warning_pct' in data:
-        SYSTEM_SETTINGS['min_attendance_warning_pct'] = float(data['min_attendance_warning_pct'])
-    if 'allow_correction_requests' in data:
-        SYSTEM_SETTINGS['allow_correction_requests'] = bool(data['allow_correction_requests'])
-    if 'session_timeout_minutes' in data:
-        SYSTEM_SETTINGS['session_timeout_minutes'] = int(data['session_timeout_minutes'])
-
-    log = ActivityLog(
-        user_id=current_user.id,
-        action="UPDATE_SYSTEM_SETTINGS",
-        details=f"Updated system settings: Min Attendance Warning = {SYSTEM_SETTINGS['min_attendance_warning_pct']}%, Correction Requests = {SYSTEM_SETTINGS['allow_correction_requests']}"
-    )
-    db.session.add(log)
-    db.session.commit()
-
-    return jsonify({'message': 'System settings updated & persisted successfully.', 'settings': SYSTEM_SETTINGS}), 200

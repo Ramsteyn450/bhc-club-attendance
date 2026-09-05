@@ -126,6 +126,23 @@ export const api = {
     return await res.json();
   },
 
+  deleteMember: async (studentId) => {
+    const res = await fetch(`${API_BASE_URL}/club/members/${studentId}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    });
+    return await res.json();
+  },
+
+  getStudentAttendance: async (rollNumber) => {
+    const res = await fetch(`${API_BASE_URL}/club/student-profile/${encodeURIComponent(rollNumber)}`, {
+      headers: getAuthHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || `Student with roll number ${rollNumber} not found.`);
+    return data;
+  },
+
   validateMembersExcel: async (file, clubId) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -169,6 +186,16 @@ export const api = {
       body: JSON.stringify(eventData)
     });
     return await res.json();
+  },
+
+  deleteEvent: async (eventId) => {
+    const res = await fetch(`${API_BASE_URL}/club/events/${eventId}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to delete or archive program.');
+    return data;
   },
 
   getEvents: async (clubId) => {
@@ -321,21 +348,12 @@ export const api = {
     } catch (e) { return null; }
   },
 
-  getSystemSettings: async () => {
+  getAnalyticsMeta: async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/settings`, { headers: getAuthHeaders() });
+      const res = await fetch(`${API_BASE_URL}/reports/analytics-meta`, { headers: getAuthHeaders() });
       if (!res.ok) throw new Error('Fetch failed');
       return await res.json();
     } catch (e) { return null; }
-  },
-
-  saveSystemSettings: async (settingsData) => {
-    const res = await fetch(`${API_BASE_URL}/admin/settings`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(settingsData)
-    });
-    return await res.json();
   },
 
   getCorrectionRequests: async () => {

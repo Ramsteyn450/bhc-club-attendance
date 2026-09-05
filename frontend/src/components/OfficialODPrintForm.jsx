@@ -66,37 +66,25 @@ export const OfficialODPrintForm = ({
         </div>
       </div>
 
-      {/* Student Table — STRICTLY PRESENT STUDENTS ONLY */}
+      {/* Student Table — STRICTLY PRESENT STUDENTS ONLY (S.No and Roll Number ONLY) */}
       <div className="overflow-x-auto">
         <table className="w-full text-xs text-left border-collapse border border-slate-300">
           <thead>
             <tr className="bg-[#0B192E] text-white print:bg-slate-900 print:text-white">
-              <th className="p-2.5 border border-slate-400 text-center w-12 font-bold">S.No</th>
-              <th className="p-2.5 border border-slate-400 font-bold">Roll No</th>
-              <th className="p-2.5 border border-slate-400 font-bold">Name of Student</th>
-              <th className="p-2.5 border border-slate-400 font-bold">Department</th>
-              <th className="p-2.5 border border-slate-400 text-center font-bold">Shift</th>
-              <th className="p-2.5 border border-slate-400 text-center font-bold">Status</th>
+              <th className="p-2.5 border border-slate-400 text-center w-20 font-bold">S.No</th>
+              <th className="p-2.5 border border-slate-400 font-bold text-center">Roll Number</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
             {presentStudents.map((r, idx) => (
               <tr key={r.student_id || idx} className="hover:bg-slate-50 odd:bg-white even:bg-slate-50">
                 <td className="p-2 border border-slate-300 text-center font-bold text-slate-500">{idx + 1}</td>
-                <td className="p-2 border border-slate-300 font-mono font-bold text-[#0B192E]">{r.roll_number}</td>
-                <td className="p-2 border border-slate-300 font-semibold text-slate-900">{r.student_name}</td>
-                <td className="p-2 border border-slate-300 text-slate-700">{r.department}</td>
-                <td className="p-2 border border-slate-300 text-center font-medium text-slate-600">{r.shift || 'Shift I'}</td>
-                <td className="p-2 border border-slate-300 text-center">
-                  <span className="bg-emerald-100 text-emerald-800 border border-emerald-400 font-bold px-2 py-0.5 rounded text-[10px] print:border-slate-400">
-                    PRESENT
-                  </span>
-                </td>
+                <td className="p-2 border border-slate-300 font-mono font-bold text-[#0B192E] text-center text-sm">{r.roll_number}</td>
               </tr>
             ))}
             {presentStudents.length === 0 && (
               <tr>
-                <td colSpan="6" className="p-6 text-center text-slate-500 italic">
+                <td colSpan="2" className="p-6 text-center text-slate-500 italic">
                   No students marked Present for this program. Mark attendance Present on the Attendance page first.
                 </td>
               </tr>

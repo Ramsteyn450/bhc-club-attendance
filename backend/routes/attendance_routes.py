@@ -372,10 +372,45 @@ def review_attendance_correction(correction_id):
         if record:
             record.status = correction.requested_status
 
+    event = correction.record.session.event if correction.record and correction.record.session else None
+    student = correction.record.student if correction.record else None
+    student_name = student.student_name if student else 'Student'
+    roll_no = student.roll_number if student else ''
+    event_title = event.title if event else 'Program'
+    club_id = event.club_id if event else None
+
+    # Send in-app notification to the Club Admin who submitted the correction
+    recipient_id = correction.requested_by_user_id
+    if not recipient_id and club_id:
+        club_admin = User.query.filter_by(club_id=club_id, role='CLUB_ADMIN', is_active=True).first()
+        if club_admin:
+            recipient_id = club_admin.id
+
+    if recipient_id:
+        notif_type = 'CORRECTION_APPROVED' if decision == 'APPROVED' else 'CORRECTION_REJECTED'
+        notif_title = f"Attendance Correction {decision.title()}"
+        if decision == 'APPROVED':
+            msg = f"Attendance correction for {student_name} ({roll_no}) in '{event_title}' was APPROVED by Coordinator."
+        else:
+            msg = f"Attendance correction for {student_name} ({roll_no}) in '{event_title}' was REJECTED by Coordinator."
+
+        notif = Notification(
+            recipient_user_id=recipient_id,
+            type=notif_type,
+            title=notif_title,
+            message=msg,
+            club_id=club_id,
+            program_id=event.id if event else None,
+            student_id=student.id if student else None,
+            correction_request_id=correction.id,
+            is_read=False
+        )
+        db.session.add(notif)
+
     log = ActivityLog(
         user_id=current_user.id,
         action=f"CORRECTION_{decision}",
-        details=f"Coordinator reviewed correction request #{correction_id}: {decision}."
+        details=f"Coordinator reviewed correction request #{correction_id}: {decision} for student {student_name} ({roll_no})."
     )
     db.session.add(log)
     db.session.commit()

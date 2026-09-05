@@ -248,34 +248,26 @@ def generate_official_od_pdf(event, club, attendance_records):
     # REQUIREMENT 1 & 2: STRICTLY PRESENT STUDENTS ONLY
     present_only = [r for r in attendance_records if r.get('status') == 'PRESENT']
 
-    headers = ["S.No", "Roll No", "Name of the Student", "Department", "Shift", "Status"]
+    headers = ["S.No", "Roll Number"]
     table_data = [[Paragraph(h, st['table_header']) for h in headers]]
 
     if len(present_only) == 0:
         table_data.append([
             Paragraph("1", st['table_cell_center']),
-            Paragraph("-", st['table_cell_center']),
-            Paragraph("No students marked Present for this program.", st['table_cell']),
-            Paragraph("-", st['table_cell']),
-            Paragraph("-", st['table_cell_center']),
-            Paragraph("<font color='red'>N/A</font>", st['table_cell_center'])
+            Paragraph("No students marked Present for this program.", st['table_cell_center'])
         ])
     else:
         for idx, att in enumerate(present_only, start=1):
             table_data.append([
                 Paragraph(str(idx), st['table_cell_center']),
-                Paragraph(att.get('roll_number', ''), st['table_cell_center']),
-                Paragraph(att.get('student_name', ''), st['table_cell']),
-                Paragraph(att.get('department', ''), st['table_cell']),
-                Paragraph(att.get('shift', 'Shift I'), st['table_cell_center']),
-                Paragraph("<font color='green'><b>PRESENT</b></font>", st['table_cell_center'])
+                Paragraph(f"<b>{att.get('roll_number', '')}</b>", st['table_cell_center'])
             ])
 
-    st_table = Table(table_data, colWidths=[0.4*inch, 1.3*inch, 2.7*inch, 1.8*inch, 0.8*inch, 0.9*inch])
+    st_table = Table(table_data, colWidths=[1.5*inch, 5.7*inch])
     st_table.setStyle(TableStyle([
         ('BACKGROUND', (0,0), (-1,0), st['NAVY']),
         ('GRID', (0,0), (-1,-1), 0.5, colors.HexColor('#CBD5E1')),
-        ('PADDING', (0,0), (-1,-1), 3.5),
+        ('PADDING', (0,0), (-1,-1), 4),
         ('ROWBACKGROUNDS', (0,1), (-1,-1), [colors.white, colors.HexColor('#F8FAFC')])
     ]))
     story.append(st_table)
