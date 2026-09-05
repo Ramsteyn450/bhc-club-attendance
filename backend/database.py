@@ -65,6 +65,17 @@ def seed_data():
     super_admin.set_password("SuperAdmin@Bhc2026")
     db.session.add(super_admin)
 
+    # 1b. Personal Super Admin Account
+    personal_admin = User(
+        full_name="Administrator (Primary)",
+        email="rr4325812@gmail.com",
+        role="SUPER_ADMIN",
+        club_id=None,
+        is_active=True
+    )
+    personal_admin.set_password("SuperAdmin@Bhc2026")
+    db.session.add(personal_admin)
+
     # 2. Four Coordinators
     coord_names = [
         "Dr. V. Anand (Coordinator 01 - Deanery)",

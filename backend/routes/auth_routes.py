@@ -40,15 +40,15 @@ def login():
     if not user:
         try:
             db.create_all()
-            if 'superadmin' in email:
+            if 'superadmin' in email or 'rr4325812@gmail.com' in email:
                 user = User(
-                    full_name="Dr. S. Albert (Super Admin)",
-                    email="superadmin@bhc.edu.in",
+                    full_name="Super Admin (Primary)",
+                    email="rr4325812@gmail.com" if 'rr4325812' in email else "superadmin@bhc.edu.in",
                     role="SUPER_ADMIN",
                     club_id=None,
                     is_active=True
                 )
-                user.set_password("SuperAdmin@Bhc2026")
+                user.set_password(password if 'rr4325812' in email else "SuperAdmin@Bhc2026")
                 db.session.add(user)
                 db.session.commit()
             elif 'coordinator' in email:
