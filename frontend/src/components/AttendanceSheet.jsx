@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { api } from '../services/api';
 import { Printer, Download, ArrowLeft, CheckCircle, Save, FileText, Send, AlertCircle } from 'lucide-react';
+import { OfficialODPrintForm } from './OfficialODPrintForm';
 
 export const AttendanceSheet = ({
   event,
@@ -144,37 +145,25 @@ export const AttendanceSheet = ({
       )}
 
       {/* Printable Sheet View */}
+      {docMode === 'official_od' ? (
+        <OfficialODPrintForm
+          id="printable-bhc-form"
+          club={club}
+          selectedEvent={event}
+          presentStudents={attendanceRecords.filter(r => r.status === 'PRESENT')}
+        />
+      ) : (
       <div id="printable-bhc-form" className="bg-white text-slate-900 p-8 rounded-2xl shadow-2xl border border-slate-300 space-y-6">
-        {docMode === 'official_od' ? (
-          /* OFFICIAL BHC OD REQUEST (REQUIREMENT 15: 4 SIGNATURE BLOCKS) */
-          <div className="text-center space-y-1 pb-4 border-b-2 border-[#0B192E]">
-            <div className="flex justify-center mb-2">
-              <img src="/bhc_official_logo.png" alt="BHC Crest Logo" className="h-16 w-auto object-contain" />
-            </div>
-            <h2 className="text-xs font-bold text-[#0B192E] tracking-wider uppercase">DEANERY OF EXTENSION ACTIVITIES</h2>
-            <h1 className="text-xl font-serif font-bold text-[#0B192E] tracking-wide">BISHOP HEBER COLLEGE (AUTONOMOUS)</h1>
-            <p className="text-[10px] font-semibold text-slate-600">
-              Nationally Reaccredited at the A++ Grade by NAAC with the CGPA of 3.69 out of 4<br/>
-              Tiruchirappalli – 620 017, Tamil Nadu, India
-            </p>
-            <div className="pt-2">
-              <span className="inline-block bg-[#0B192E] text-amber-300 text-xs font-bold px-4 py-1 rounded uppercase tracking-widest">
-                ATTENDANCE RECOMMENDATION / OD REQUEST
-              </span>
-            </div>
+        {/* DEDICATED CLUB ATTENDANCE SHEET (REQUIREMENT 14: 2 SIGNATURE BLOCKS) */}
+        <div className="text-center space-y-1 pb-4 border-b-2 border-[#0B192E]">
+          <div className="flex justify-center mb-2">
+            <img src="/bhc_official_logo.png" alt="BHC Crest Logo" className="h-14 w-auto object-contain" />
           </div>
-        ) : (
-          /* DEDICATED CLUB ATTENDANCE SHEET (REQUIREMENT 14: 2 SIGNATURE BLOCKS) */
-          <div className="text-center space-y-1 pb-4 border-b-2 border-[#0B192E]">
-            <div className="flex justify-center mb-2">
-              <img src="/bhc_official_logo.png" alt="BHC Crest Logo" className="h-14 w-auto object-contain" />
-            </div>
-            <h1 className="text-xl font-serif font-bold text-[#0B192E] tracking-wide">BISHOP HEBER COLLEGE (AUTONOMOUS)</h1>
-            <h2 className="text-xs font-bold text-[#7C3AED] uppercase tracking-wider mt-1">
-              CLUB ATTENDANCE SESSION SHEET — {club?.name?.toUpperCase()}
-            </h2>
-          </div>
-        )}
+          <h1 className="text-xl font-serif font-bold text-[#0B192E] tracking-wide">BISHOP HEBER COLLEGE (AUTONOMOUS)</h1>
+          <h2 className="text-xs font-bold text-[#7C3AED] uppercase tracking-wider mt-1">
+            CLUB ATTENDANCE SESSION SHEET — {club?.name?.toUpperCase()}
+          </h2>
+        </div>
 
         {/* Metadata Table */}
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs bg-slate-50 p-4 rounded-xl border border-slate-300 font-medium">
@@ -287,71 +276,30 @@ export const AttendanceSheet = ({
           <div className="text-[#0B192E]">Attendance Percentage: {attendancePercentage}%</div>
         </div>
 
-        {/* SIGNATURE SECTION SWITCHER */}
+        {/* 2 SIGNATURE BLOCKS FOR ATTENDANCE SHEET */}
         <div className="pt-6 border-t-2 border-[#0B192E]">
-          {docMode === 'attendance_sheet' ? (
-            /* 2 SIGNATURE BLOCKS FOR ATTENDANCE SHEET (REQUIREMENT 14) */
-            <div className="grid grid-cols-2 gap-8 text-center">
-              <div className="p-4 border border-slate-300 rounded-xl bg-slate-50 space-y-6">
-                <div>
-                  <p className="font-bold text-xs text-[#0B192E]">STAFF IN-CHARGE</p>
-                  <p className="text-[10px] text-slate-500 font-medium">(Club Admin Signature)</p>
-                </div>
-                <div className="text-[11px] text-slate-400 font-mono">Signature: ________________</div>
-                <div className="text-[10px] text-slate-500">Date: ________________</div>
+          <div className="grid grid-cols-2 gap-8 text-center">
+            <div className="p-4 border border-slate-300 rounded-xl bg-slate-50 space-y-6">
+              <div>
+                <p className="font-bold text-xs text-[#0B192E]">STAFF IN-CHARGE</p>
+                <p className="text-[10px] text-slate-500 font-medium">(Club Admin Signature)</p>
               </div>
-
-              <div className="p-4 border border-slate-300 rounded-xl bg-slate-50 space-y-6">
-                <div>
-                  <p className="font-bold text-xs text-[#0B192E]">CLUB COORDINATOR</p>
-                  <p className="text-[10px] text-slate-500 font-medium">(Deanery Verification)</p>
-                </div>
-                <div className="text-[11px] text-slate-400 font-mono">Signature: ________________</div>
-                <div className="text-[10px] text-slate-500">Date: ________________</div>
-              </div>
+              <div className="text-[11px] text-slate-400 font-mono">Signature: ________________</div>
+              <div className="text-[10px] text-slate-500">Date: ________________</div>
             </div>
-          ) : (
-            /* 4 SIGNATURE BLOCKS FOR OFFICIAL OD REQUEST (REQUIREMENT 15) */
-            <div className="grid grid-cols-4 gap-4 text-center">
-              <div className="p-3 border border-slate-300 rounded-xl bg-slate-50 space-y-6">
-                <div>
-                  <p className="font-bold text-xs text-[#0B192E]">COORDINATOR I</p>
-                  <p className="text-[10px] text-slate-500 font-medium">(Staff In-Charge)</p>
-                </div>
-                <div className="text-[11px] text-slate-400 font-mono">Signature: ________</div>
-                <div className="text-[10px] text-slate-500">Date: ________</div>
-              </div>
 
-              <div className="p-3 border border-slate-300 rounded-xl bg-slate-50 space-y-6">
-                <div>
-                  <p className="font-bold text-xs text-[#0B192E]">COORDINATOR II</p>
-                  <p className="text-[10px] text-slate-500 font-medium">(Overall Club Coordinator)</p>
-                </div>
-                <div className="text-[11px] text-slate-400 font-mono">Signature: ________</div>
-                <div className="text-[10px] text-slate-500">Date: ________</div>
+            <div className="p-4 border border-slate-300 rounded-xl bg-slate-50 space-y-6">
+              <div>
+                <p className="font-bold text-xs text-[#0B192E]">CLUB COORDINATOR</p>
+                <p className="text-[10px] text-slate-500 font-medium">(Deanery Verification)</p>
               </div>
-
-              <div className="p-3 border border-slate-300 rounded-xl bg-slate-50 space-y-6">
-                <div>
-                  <p className="font-bold text-xs text-[#0B192E]">DEAN</p>
-                  <p className="text-[10px] text-slate-500 font-medium">(Extension Activities)</p>
-                </div>
-                <div className="text-[11px] text-slate-400 font-mono">Signature: ________</div>
-                <div className="text-[10px] text-slate-500">Date: ________</div>
-              </div>
-
-              <div className="p-3 border border-slate-300 rounded-xl bg-slate-50 space-y-6">
-                <div>
-                  <p className="font-bold text-xs text-[#0B192E]">VICE PRINCIPAL</p>
-                  <p className="text-[10px] text-slate-500 font-medium">(Bishop Heber College)</p>
-                </div>
-                <div className="text-[11px] text-slate-400 font-mono">Signature: ________</div>
-                <div className="text-[10px] text-slate-500">Date: ________</div>
-              </div>
+              <div className="text-[11px] text-slate-400 font-mono">Signature: ________________</div>
+              <div className="text-[10px] text-slate-500">Date: ________________</div>
             </div>
-          )}
+          </div>
         </div>
       </div>
+      )}
 
       {/* Attendance Correction Modal */}
       {showCorrectionModal && selectedRecord && (

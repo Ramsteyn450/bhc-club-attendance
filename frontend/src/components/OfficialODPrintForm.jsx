@@ -1,5 +1,25 @@
 import React from 'react';
 
+const formatDisplayDate = (dateStr) => {
+  if (!dateStr) return '';
+  const parts = String(dateStr).split('-');
+  if (parts.length === 3 && parts[0].length === 4) {
+    return `${parts[2]}-${parts[1]}-${parts[0]}`;
+  }
+  return dateStr;
+};
+
+const getDayName = (selectedEvent) => {
+  if (selectedEvent?.day_of_week) return selectedEvent.day_of_week;
+  if (!selectedEvent?.event_date) return '';
+  const parts = String(selectedEvent.event_date).split('-');
+  if (parts.length === 3 && parts[0].length === 4) {
+    const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    return dt.toLocaleDateString('en-US', { weekday: 'long' });
+  }
+  return new Date(selectedEvent.event_date).toLocaleDateString('en-US', { weekday: 'long' });
+};
+
 export const OfficialODPrintForm = ({
   club,
   selectedEvent,
@@ -9,134 +29,136 @@ export const OfficialODPrintForm = ({
 }) => {
   if (!selectedEvent) return null;
 
-  const dayOfWeek = selectedEvent.day_of_week || 
-    (selectedEvent.event_date ? new Date(selectedEvent.event_date).toLocaleDateString('en-US', { weekday: 'long' }) : 'Monday');
+  const dayOfWeek = getDayName(selectedEvent);
+  const formattedDate = formatDisplayDate(selectedEvent.event_date);
+  const clubName = club?.name || (selectedEvent.club_id ? `Club ${selectedEvent.club_id}` : '');
+  const numDays = selectedEvent.number_of_days || 1;
+  const programmeTitle = selectedEvent.title || '';
+
+  const totalRows = Math.max(10, presentStudents.length);
+  const rows = Array.from({ length: totalRows }, (_, idx) => presentStudents[idx] || null);
 
   return (
-    <div id={id} className={`bg-white text-[#0B192E] p-6 sm:p-8 rounded-2xl shadow-2xl border border-slate-300 space-y-6 ${className}`}>
-      {/* Official Header */}
-      <div className="text-center space-y-1 pb-4 border-b-2 border-[#0B192E]">
-        <div className="flex justify-center mb-2">
-          <img 
-            src="/bhc_official_logo.png" 
-            alt="BHC Crest Logo" 
-            className="h-16 w-auto object-contain" 
+    <div
+      id={id}
+      className={`bg-white text-black p-6 sm:p-10 rounded-2xl shadow-2xl border border-slate-300 space-y-5 font-serif print:rounded-none print:shadow-none print:border-none print:p-2 ${className}`}
+    >
+      {/* Institutional Crest & Title */}
+      <div className="text-center space-y-1">
+        <div className="flex justify-center mb-1.5">
+          <img
+            src="/bhc_official_logo.png"
+            alt="BHC Crest Logo"
+            className="h-14 w-auto object-contain"
             onError={(e) => { e.target.style.display = 'none'; }}
           />
         </div>
-        <h2 className="text-xs font-bold text-[#0B192E] tracking-wider uppercase">DEANERY OF EXTENSION ACTIVITIES</h2>
-        <h1 className="text-xl sm:text-2xl font-serif font-bold text-[#0B192E] tracking-wide">BISHOP HEBER COLLEGE (AUTONOMOUS)</h1>
-        <p className="text-[10px] font-semibold text-slate-600">
-          Nationally Reaccredited at the A++ Grade by NAAC with the CGPA of 3.69 out of 4<br/>
-          Tiruchirappalli – 620 017, Tamil Nadu, India
+        <p className="text-[11px] font-bold tracking-wider uppercase text-slate-700">
+          BISHOP HEBER COLLEGE (AUTONOMOUS), TIRUCHIRAPPALLI - 620 017
         </p>
-        <div className="pt-2">
-          <span className="inline-block bg-[#0B192E] text-amber-300 text-xs font-bold px-4 py-1 rounded uppercase tracking-widest print:bg-slate-900 print:text-white">
-            ATTENDANCE RECOMMENDATION / OD REQUEST
+        <h1 className="text-base sm:text-lg font-bold uppercase tracking-wide text-black pt-1 underline underline-offset-4">
+          ATTENDANCE RECOMMENDATION / OD REQUEST
+        </h1>
+        <p className="text-xs sm:text-sm font-bold uppercase tracking-wider text-black">
+          (AIDED / SELF-FINANCED)
+        </p>
+      </div>
+
+      {/* Lined Form Header Fields */}
+      <div className="space-y-2.5 text-xs sm:text-sm text-black pt-2">
+        <div className="flex items-end gap-2">
+          <span className="font-bold whitespace-nowrap w-36">Name of the Club</span>
+          <span className="font-bold">:</span>
+          <span className="flex-1 border-b border-black pb-0.5 px-1 font-semibold min-h-[1.25rem]">
+            {clubName}
           </span>
-          <p className="text-[10px] font-bold text-slate-500 mt-1 uppercase tracking-wider">(AIDED / SELF-FINANCED)</p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div className="sm:col-span-7 flex items-end gap-2">
+            <span className="font-bold whitespace-nowrap w-36">Date</span>
+            <span className="font-bold">:</span>
+            <span className="flex-1 border-b border-black pb-0.5 px-1 font-semibold min-h-[1.25rem]">
+              {formattedDate}
+            </span>
+          </div>
+          <div className="sm:col-span-5 flex items-end gap-2">
+            <span className="font-bold whitespace-nowrap">Day :</span>
+            <span className="flex-1 border-b border-black pb-0.5 px-1 font-semibold min-h-[1.25rem]">
+              {dayOfWeek}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-end gap-2">
+          <span className="font-bold whitespace-nowrap w-36">No. of. Days</span>
+          <span className="font-bold">:</span>
+          <span className="w-48 sm:w-64 border-b border-black pb-0.5 px-1 font-semibold min-h-[1.25rem]">
+            {numDays}
+          </span>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-end gap-2">
+            <span className="font-bold whitespace-nowrap w-36">Programme</span>
+            <span className="font-bold">:</span>
+            <span className="flex-1 border-b border-black pb-0.5 px-1 font-semibold min-h-[1.25rem]">
+              {programmeTitle}
+            </span>
+          </div>
+          <div className="w-full border-b border-black h-4" />
         </div>
       </div>
 
-      {/* Metadata Table Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs bg-slate-50 p-4 rounded-xl border border-slate-300 font-medium">
-        <div>
-          <span className="font-bold text-[#0B192E]">Name of the Club:</span>
-          <p className="text-slate-800 font-semibold mt-0.5">{club?.name || `Club ${selectedEvent.club_id}`}</p>
-        </div>
-        <div>
-          <span className="font-bold text-[#0B192E]">Programme / Event Title:</span>
-          <p className="text-slate-800 font-semibold mt-0.5">{selectedEvent.title}</p>
-        </div>
-        <div>
-          <span className="font-bold text-[#0B192E]">Date & Day of Event:</span>
-          <p className="text-slate-800 font-semibold mt-0.5">{selectedEvent.event_date} ({dayOfWeek})</p>
-        </div>
-        <div>
-          <span className="font-bold text-[#0B192E]">Venue:</span>
-          <p className="text-slate-800 mt-0.5">{selectedEvent.venue}</p>
-        </div>
-        <div>
-          <span className="font-bold text-[#0B192E]">Timing:</span>
-          <p className="text-slate-800 mt-0.5">{selectedEvent.event_time || '10:00 AM - 01:00 PM'}</p>
-        </div>
-        <div>
-          <span className="font-bold text-[#0B192E]">No. of Days:</span>
-          <p className="text-slate-800 mt-0.5">{selectedEvent.number_of_days || 1} Day/s</p>
-        </div>
-      </div>
-
-      {/* Student Table — STRICTLY PRESENT STUDENTS ONLY (S.No and Roll Number ONLY) */}
-      <div className="overflow-x-auto">
-        <table className="w-full text-xs text-left border-collapse border border-slate-300">
+      {/* Attendance Recommendation Table */}
+      <div className="overflow-x-auto pt-1">
+        <table className="w-full text-xs sm:text-sm text-left border-collapse border border-black">
           <thead>
-            <tr className="bg-[#0B192E] text-white print:bg-slate-900 print:text-white">
-              <th className="p-2.5 border border-slate-400 text-center w-20 font-bold">S.No</th>
-              <th className="p-2.5 border border-slate-400 font-bold text-center">Roll Number</th>
+            <tr className="bg-slate-100 text-black">
+              <th className="py-2 px-2.5 border border-black text-center font-bold w-14">S. No</th>
+              <th className="py-2 px-2.5 border border-black text-center font-bold w-32">Roll No</th>
+              <th className="py-2 px-2.5 border border-black font-bold">Name of the Student</th>
+              <th className="py-2 px-2.5 border border-black font-bold">Department</th>
+              <th className="py-2 px-2.5 border border-black text-center font-bold w-24">Shift</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200">
-            {presentStudents.map((r, idx) => (
-              <tr key={r.student_id || idx} className="hover:bg-slate-50 odd:bg-white even:bg-slate-50">
-                <td className="p-2 border border-slate-300 text-center font-bold text-slate-500">{idx + 1}</td>
-                <td className="p-2 border border-slate-300 font-mono font-bold text-[#0B192E] text-center text-sm">{r.roll_number}</td>
-              </tr>
-            ))}
-            {presentStudents.length === 0 && (
-              <tr>
-                <td colSpan="2" className="p-6 text-center text-slate-500 italic">
-                  No students marked Present for this program. Mark attendance Present on the Attendance page first.
+          <tbody>
+            {rows.map((r, idx) => (
+              <tr key={r?.student_id || `blank-${idx}`} className="bg-white">
+                <td className="py-1.5 px-2.5 border border-black text-center font-medium h-8">
+                  {idx + 1}
+                </td>
+                <td className="py-1.5 px-2.5 border border-black text-center font-mono font-semibold">
+                  {r?.roll_number || ''}
+                </td>
+                <td className="py-1.5 px-2.5 border border-black font-medium">
+                  {r?.student_name || ''}
+                </td>
+                <td className="py-1.5 px-2.5 border border-black">
+                  {r?.department || ''}
+                </td>
+                <td className="py-1.5 px-2.5 border border-black text-center">
+                  {r ? (r.shift || 'Shift I') : ''}
                 </td>
               </tr>
-            )}
+            ))}
           </tbody>
         </table>
       </div>
 
-      {/* Summary Footer */}
-      <div className="flex justify-between items-center text-xs font-bold bg-slate-100 p-3 rounded-xl border border-slate-300">
-        <div className="text-[#0B192E]">Total Recommended Students (Present Only): {presentStudents.length}</div>
-        <div className="text-slate-500 font-normal">Absent & unmarked students excluded as per BHC Deanery guidelines</div>
-      </div>
+      {presentStudents.length === 0 && (
+        <p className="no-print text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 font-sans">
+          Note: No students are marked Present for this program yet. Mark attendance on the Attendance tab to populate the student rows.
+        </p>
+      )}
 
-      {/* 4 SIGNATURE APPROVAL BLOCKS FOR OFFICIAL OD RECOMMENDATION */}
-      <div className="pt-6 border-t-2 border-[#0B192E]">
-        <div className="grid grid-cols-4 gap-3 text-center">
-          <div className="p-3 border border-slate-300 rounded-xl bg-slate-50 space-y-6">
-            <div>
-              <p className="font-bold text-xs text-[#0B192E]">COORDINATOR I</p>
-              <p className="text-[9px] text-slate-500 font-medium">(Staff In-Charge)</p>
-            </div>
-            <div className="text-[10px] text-slate-400 font-mono">Signature: ________</div>
-            <div className="text-[9px] text-slate-500">Date: ________</div>
-          </div>
-
-          <div className="p-3 border border-slate-300 rounded-xl bg-slate-50 space-y-6">
-            <div>
-              <p className="font-bold text-xs text-[#0B192E]">COORDINATOR II</p>
-              <p className="text-[9px] text-slate-500 font-medium">(Overall Coordinator)</p>
-            </div>
-            <div className="text-[10px] text-slate-400 font-mono">Signature: ________</div>
-            <div className="text-[9px] text-slate-500">Date: ________</div>
-          </div>
-
-          <div className="p-3 border border-slate-300 rounded-xl bg-slate-50 space-y-6">
-            <div>
-              <p className="font-bold text-xs text-[#0B192E]">DEAN</p>
-              <p className="text-[9px] text-slate-500 font-medium">(Extension Activities)</p>
-            </div>
-            <div className="text-[10px] text-slate-400 font-mono">Signature: ________</div>
-            <div className="text-[9px] text-slate-500">Date: ________</div>
-          </div>
-
-          <div className="p-3 border border-slate-300 rounded-xl bg-slate-50 space-y-6">
-            <div>
-              <p className="font-bold text-xs text-[#0B192E]">VICE PRINCIPAL</p>
-              <p className="text-[9px] text-slate-500 font-medium">(Bishop Heber College)</p>
-            </div>
-            <div className="text-[10px] text-slate-400 font-mono">Signature: ________</div>
-            <div className="text-[9px] text-slate-500">Date: ________</div>
-          </div>
+      {/* Signature Row: Coordinator I & Coordinator II */}
+      <div className="pt-14 pb-2 flex justify-between items-end px-4 sm:px-8 text-xs sm:text-sm font-bold text-black">
+        <div className="text-center">
+          <div className="border-t border-black pt-1 px-6">Coordinator I</div>
+        </div>
+        <div className="text-center">
+          <div className="border-t border-black pt-1 px-6">Coordinator II</div>
         </div>
       </div>
     </div>

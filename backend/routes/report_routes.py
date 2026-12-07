@@ -61,7 +61,7 @@ def download_official_od_pdf(event_id):
     club = Club.query.get(event.club_id)
     session = AttendanceSession.query.filter_by(event_id=event_id).first()
 
-    if not session or session.state != 'SUBMITTED':
+    if not session or session.state not in ('SUBMITTED', 'LOCKED'):
         return jsonify({'message': 'Attendance must be submitted before generating the OD report.'}), 400
 
     records = AttendanceRecord.query.filter_by(session_id=session.id).all()
@@ -420,7 +420,7 @@ def send_to_coordinator(event_id):
         return jsonify({'message': err_msg}), 403
 
     session = AttendanceSession.query.filter_by(event_id=event_id).first()
-    if not session or session.state != 'SUBMITTED':
+    if not session or session.state not in ('SUBMITTED', 'LOCKED'):
         return jsonify({'message': 'Attendance must be submitted before sending the OD report to Coordinator.'}), 400
 
     present_count = AttendanceRecord.query.filter_by(session_id=session.id, status='PRESENT').count()
