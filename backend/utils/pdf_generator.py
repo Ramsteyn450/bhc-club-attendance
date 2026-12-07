@@ -220,17 +220,17 @@ def generate_official_od_pdf(event, club, attendance_records):
     college_sub = ParagraphStyle(
         'BHCCollegeSub',
         parent=st['styles']['Normal'],
-        fontName='Helvetica-Bold',
-        fontSize=9,
-        leading=11,
+        fontName='Times-Bold',
+        fontSize=9.5,
+        leading=12,
         alignment=TA_CENTER,
-        textColor=colors.HexColor('#334155')
+        textColor=colors.black
     )
     od_title_style = ParagraphStyle(
         'BHCODTitle',
         parent=st['styles']['Heading1'],
-        fontName='Helvetica-Bold',
-        fontSize=12,
+        fontName='Times-Bold',
+        fontSize=12.5,
         leading=15,
         alignment=TA_CENTER,
         textColor=colors.black
@@ -238,7 +238,7 @@ def generate_official_od_pdf(event, club, attendance_records):
     od_sub_style = ParagraphStyle(
         'BHCODSub',
         parent=st['styles']['Normal'],
-        fontName='Helvetica-Bold',
+        fontName='Times-Bold',
         fontSize=10,
         leading=13,
         alignment=TA_CENTER,
@@ -247,45 +247,45 @@ def generate_official_od_pdf(event, club, attendance_records):
     form_label = ParagraphStyle(
         'BHCFormLabel',
         parent=st['styles']['Normal'],
-        fontName='Helvetica-Bold',
-        fontSize=9.5,
-        leading=12,
+        fontName='Times-Bold',
+        fontSize=10,
+        leading=13,
         textColor=colors.black
     )
     form_value = ParagraphStyle(
         'BHCFormValue',
         parent=st['styles']['Normal'],
-        fontName='Helvetica',
-        fontSize=9.5,
-        leading=12,
+        fontName='Times-Roman',
+        fontSize=10,
+        leading=13,
         textColor=colors.black
     )
     grid_header = ParagraphStyle(
         'BHCGridHeader',
         parent=st['styles']['Normal'],
-        fontName='Helvetica-Bold',
-        fontSize=9,
-        leading=11,
+        fontName='Times-Bold',
+        fontSize=9.5,
+        leading=12,
         alignment=TA_CENTER,
         textColor=colors.black
-    )
-    grid_header_left = ParagraphStyle(
-        'BHCGridHeaderLeft',
-        parent=grid_header,
-        alignment=TA_LEFT
     )
     grid_cell = ParagraphStyle(
         'BHCGridCell',
         parent=st['styles']['Normal'],
-        fontName='Helvetica',
-        fontSize=9,
-        leading=11,
+        fontName='Times-Roman',
+        fontSize=9.5,
+        leading=12,
         textColor=colors.black
     )
     grid_cell_center = ParagraphStyle(
         'BHCGridCellCenter',
         parent=grid_cell,
         alignment=TA_CENTER
+    )
+    grid_sno_bold = ParagraphStyle(
+        'BHCGridSnoBold',
+        parent=grid_cell_center,
+        fontName='Times-Bold'
     )
 
     story.append(Paragraph("BISHOP HEBER COLLEGE (AUTONOMOUS), TIRUCHIRAPPALLI - 620 017", college_sub))
@@ -371,8 +371,8 @@ def generate_official_od_pdf(event, club, attendance_records):
     table_data = [[
         Paragraph("S. No", grid_header),
         Paragraph("Roll No", grid_header),
-        Paragraph("Name of the Student", grid_header_left),
-        Paragraph("Department", grid_header_left),
+        Paragraph("Name of the Student", grid_header),
+        Paragraph("Department", grid_header),
         Paragraph("Shift", grid_header),
     ]]
 
@@ -381,7 +381,7 @@ def generate_official_od_pdf(event, club, attendance_records):
         if idx < len(present_only):
             att = present_only[idx]
             table_data.append([
-                Paragraph(str(idx + 1), grid_cell_center),
+                Paragraph(str(idx + 1), grid_sno_bold),
                 Paragraph(att.get('roll_number', ''), grid_cell_center),
                 Paragraph(att.get('student_name', ''), grid_cell),
                 Paragraph(att.get('department', ''), grid_cell),
@@ -389,7 +389,7 @@ def generate_official_od_pdf(event, club, attendance_records):
             ])
         else:
             table_data.append([
-                Paragraph(str(idx + 1), grid_cell_center),
+                Paragraph(str(idx + 1), grid_sno_bold),
                 Paragraph("", grid_cell_center),
                 Paragraph("", grid_cell),
                 Paragraph("", grid_cell),
@@ -398,11 +398,11 @@ def generate_official_od_pdf(event, club, attendance_records):
 
     st_table = Table(table_data, colWidths=[0.55*inch, 1.25*inch, 2.55*inch, 2.02*inch, 0.90*inch], repeatRows=1)
     st_table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#F1F5F9')),
+        ('BACKGROUND', (0, 0), (-1, -1), colors.white),
         ('GRID', (0, 0), (-1, -1), 0.75, colors.black),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('TOPPADDING', (0, 0), (-1, -1), 5),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+        ('TOPPADDING', (0, 0), (-1, -1), 6),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
         ('LEFTPADDING', (0, 0), (-1, -1), 5),
         ('RIGHTPADDING', (0, 0), (-1, -1), 5),
     ]))

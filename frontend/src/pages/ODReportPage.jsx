@@ -177,15 +177,15 @@ export const ODReportPage = ({
           }
 
           #od-print-document th, #od-print-document td {
-            border: 1px solid #1E293B !important;
+            border: 1px solid #000000 !important;
             padding: 6px 8px !important;
-            color: #0B192E !important;
+            color: #000000 !important;
           }
 
           #od-print-document th {
-            background-color: #F1F5F9 !important;
+            background-color: #FFFFFF !important;
             font-weight: bold !important;
-            color: #0B192E !important;
+            color: #000000 !important;
           }
 
           #od-print-document tr {

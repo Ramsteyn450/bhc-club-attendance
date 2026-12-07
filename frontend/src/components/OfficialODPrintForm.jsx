@@ -112,23 +112,23 @@ export const OfficialODPrintForm = ({
 
       {/* Attendance Recommendation Table */}
       <div className="overflow-x-auto pt-1">
-        <table className="w-full text-xs sm:text-sm text-left border-collapse border border-black">
+        <table className="w-full text-xs sm:text-sm text-left border-collapse border border-black bg-white">
           <thead>
-            <tr className="bg-slate-100 text-black">
+            <tr className="bg-white text-black">
               <th className="py-2 px-2.5 border border-black text-center font-bold w-14">S. No</th>
               <th className="py-2 px-2.5 border border-black text-center font-bold w-32">Roll No</th>
-              <th className="py-2 px-2.5 border border-black font-bold">Name of the Student</th>
-              <th className="py-2 px-2.5 border border-black font-bold">Department</th>
+              <th className="py-2 px-2.5 border border-black text-center font-bold">Name of the Student</th>
+              <th className="py-2 px-2.5 border border-black text-center font-bold">Department</th>
               <th className="py-2 px-2.5 border border-black text-center font-bold w-24">Shift</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r, idx) => (
               <tr key={r?.student_id || `blank-${idx}`} className="bg-white">
-                <td className="py-1.5 px-2.5 border border-black text-center font-medium h-8">
+                <td className="py-1.5 px-2.5 border border-black text-center font-bold h-8">
                   {idx + 1}
                 </td>
-                <td className="py-1.5 px-2.5 border border-black text-center font-mono font-semibold">
+                <td className="py-1.5 px-2.5 border border-black text-center font-semibold">
                   {r?.roll_number || ''}
                 </td>
                 <td className="py-1.5 px-2.5 border border-black font-medium">
