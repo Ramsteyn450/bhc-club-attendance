@@ -5,9 +5,12 @@ from datetime import timedelta
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 
 def get_database_uri():
-    # 1. Direct DATABASE_URL (Railway MySQL standard)
-    db_url = os.environ.get('DATABASE_URL') or os.environ.get('MYSQL_URL')
+    # 1. Direct DATABASE_URL (Render/Neon PostgreSQL or Railway/TiDB MySQL)
+    db_url = (os.environ.get('DATABASE_URL') or os.environ.get('MYSQL_URL') or '').strip()
     if db_url:
+        # Normalize postgres:// to postgresql:// for SQLAlchemy 2.0
+        if db_url.startswith('postgres://'):
+            return db_url.replace('postgres://', 'postgresql://', 1)
         # Normalize mysql:// to mysql+pymysql:// for PyMySQL driver
         if db_url.startswith('mysql://'):
             return db_url.replace('mysql://', 'mysql+pymysql://', 1)

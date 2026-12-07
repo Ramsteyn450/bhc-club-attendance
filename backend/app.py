@@ -32,7 +32,7 @@ def create_app():
         }
     })
 
-    # Test database connectivity and gracefully fallback if local MySQL is offline during dev
+    # Test database connectivity and gracefully fallback if primary DB is offline/unconfigured
     from sqlalchemy import create_engine, text
     try:
         engine = create_engine(
@@ -41,10 +41,12 @@ def create_app():
         )
         connection = engine.connect()
         connection.close()
+        engine.dispose()
         print("[DATABASE] Successfully connected to primary database.")
     except Exception as e:
         print(f"[DATABASE WARNING] Primary DB connection failed ({e}). Falling back to SQLite database at {app.config['FALLBACK_DATABASE_URI']}.")
         app.config['SQLALCHEMY_DATABASE_URI'] = app.config['FALLBACK_DATABASE_URI']
+        app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {}
 
     # Initialize extensions
     db.init_app(app)
