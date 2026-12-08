@@ -48,6 +48,24 @@ export const api = {
     }
   },
 
+  resetPasswordWithOTP: async (email, otp, newPassword) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/reset-password-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, otp, new_password: newPassword })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Invalid or expired OTP code.');
+      return data;
+    } catch (err) {
+      if (err.message && !err.message.includes('Failed to fetch') && !err.message.includes('NetworkError')) {
+        throw err;
+      }
+      throw new Error('Unable to connect to the server. Please try again.');
+    }
+  },
+
   getMembers: async (clubId) => {
     try {
       const res = await fetch(`${API_BASE_URL}/club/members?club_id=${clubId || 1}`, { headers: getAuthHeaders() });

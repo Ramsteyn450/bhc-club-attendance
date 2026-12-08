@@ -1,8 +1,13 @@
+import hashlib
 import re
+import secrets
+from datetime import datetime, timedelta
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import create_access_token
 from sqlalchemy import func
-from models import db, User, Club, ActivityLog, Notification
+from models import db, User, Club, ActivityLog, Notification, PasswordResetOTP
+from utils.auth import get_current_user
+from utils.mailer import is_email_provider_configured, send_email
 from utils.auth import get_current_user
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/api/auth')
@@ -203,6 +208,21 @@ def forgot_password():
     if not user:
         return jsonify({'message': f'No registered account found for {email}.'}), 404
 
+    db.create_all()
+
+    # Invalidate previous unused OTPs for this user
+    PasswordResetOTP.query.filter_by(user_id=user.id, is_used=False).update({'is_used': True})
+
+    otp_code = f"{secrets.randbelow(900000) + 100000}"
+    otp_hash = hashlib.sha256(otp_code.encode('utf-8')).hexdigest()
+    otp_record = PasswordResetOTP(
+        user_id=user.id,
+        otp_hash=otp_hash,
+        expires_at=datetime.utcnow() + timedelta(minutes=15),
+        is_used=False
+    )
+    db.session.add(otp_record)
+
     log = ActivityLog(
         user_id=user.id,
         action="FORGOT_PASSWORD_REQUEST",
@@ -225,7 +245,99 @@ def forgot_password():
 
     db.session.commit()
 
+    # Send real email when an email provider (Resend / Brevo / SMTP) is configured
+    email_sent = False
+    provider_configured = is_email_provider_configured()
+    delivered_to = None
+
+    if provider_configured:
+        subject = f"BHC Club ERP — Password Reset OTP ({user.email})"
+        text_body = (
+            f"Bishop Heber College — Club Attendance Management System\n\n"
+            f"Account: {user.full_name} ({user.email})\n"
+            f"Password Reset OTP: {otp_code}\n\n"
+            f"This OTP expires in 15 minutes. If you did not request this reset, please ignore this email."
+        )
+        html_body = (
+            f"<div style='font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;'>"
+            f"<h2 style='color:#0B192E;margin:0 0 8px;'>BHC Club Attendance ERP</h2>"
+            f"<p style='color:#475569;font-size:14px;'>Password reset requested for <strong>{user.full_name}</strong> ({user.email}).</p>"
+            f"<div style='background:#f1f5f9;padding:16px;border-radius:8px;text-align:center;margin:16px 0;'>"
+            f"<span style='font-size:12px;color:#64748b;display:block;'>ONE-TIME VERIFICATION CODE</span>"
+            f"<strong style='font-size:28px;letter-spacing:6px;color:#7C3AED;'>{otp_code}</strong>"
+            f"</div>"
+            f"<p style='color:#64748b;font-size:12px;'>This OTP expires in 15 minutes.</p>"
+            f"</div>"
+        )
+
+        # Send directly to user's email if not an internal placeholder domain, else send to Super Admin alert inbox
+        target_mail = user.email
+        ok, _, _ = send_email(target_mail, subject, html_body, text_body)
+        if ok:
+            email_sent = True
+            delivered_to = target_mail
+
+        # Also notify Super Admin inbox for institutional oversight if another account requested reset
+        if super_admins:
+            admin_email = super_admins[0].email
+            if admin_email and admin_email.lower() != target_mail.lower():
+                ok_admin, _, _ = send_email(admin_email, subject, html_body, text_body)
+                if ok_admin and not email_sent:
+                    email_sent = True
+                    delivered_to = admin_email
+
+    if email_sent:
+        return jsonify({
+            'message': f'A 6-digit OTP has been sent to {delivered_to}. Enter the OTP below to set your new password.',
+            'email_sent': True,
+            'delivered_to': delivered_to,
+            'can_verify_otp': True
+        }), 200
+
     return jsonify({
-        'message': f'Password reset request for {user.email} has been logged and sent to the Super Admin.',
-        'notified_super_admins': len([a for a in super_admins if a.id != user.id])
+        'message': f'Password reset request for {user.email} has been logged for Super Admin approval. (Email delivery is not configured on the server yet: add RESEND_API_KEY or BREVO_API_KEY in Render Environment Variables to receive OTP emails.)',
+        'email_sent': False,
+        'provider_configured': provider_configured,
+        'can_verify_otp': False
     }), 200
+
+
+@auth_bp.route('/reset-password-otp', methods=['POST'])
+def reset_password_with_otp():
+    data = request.get_json() or {}
+    raw_identifier = str(data.get('email', '')).strip().lower()
+    otp = str(data.get('otp', '')).strip()
+    new_password = str(data.get('new_password', '')).strip()
+
+    if not raw_identifier or not otp or not new_password:
+        return jsonify({'message': 'Email, OTP code, and new password are required.'}), 400
+    if len(new_password) < 6:
+        return jsonify({'message': 'New password must be at least 6 characters long.'}), 400
+
+    email = raw_identifier if '@' in raw_identifier else f"{raw_identifier}@bhc.edu.in"
+    user = User.query.filter(func.lower(User.email) == email).first()
+    if not user:
+        return jsonify({'message': 'Account not found.'}), 404
+
+    otp_hash = hashlib.sha256(otp.encode('utf-8')).hexdigest()
+    otp_record = PasswordResetOTP.query.filter_by(
+        user_id=user.id,
+        otp_hash=otp_hash,
+        is_used=False
+    ).order_by(PasswordResetOTP.created_at.desc()).first()
+
+    if not otp_record or otp_record.expires_at < datetime.utcnow():
+        return jsonify({'message': 'Invalid or expired OTP code. Please request a new reset.'}), 400
+
+    otp_record.is_used = True
+    user.set_password(new_password)
+
+    log = ActivityLog(
+        user_id=user.id,
+        action="PASSWORD_RESET_BY_OTP",
+        details=f"User {user.email} completed password reset using email OTP."
+    )
+    db.session.add(log)
+    db.session.commit()
+
+    return jsonify({'message': f'Password updated successfully for {user.email}. You can now sign in with your new password.'}), 200

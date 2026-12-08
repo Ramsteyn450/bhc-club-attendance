@@ -15,6 +15,10 @@ export const Login = () => {
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotMsg, setForgotMsg] = useState('');
   const [forgotError, setForgotError] = useState('');
+  const [canVerifyOtp, setCanVerifyOtp] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [newResetPassword, setNewResetPassword] = useState('');
+  const [otpCompleted, setOtpCompleted] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -36,9 +40,27 @@ export const Login = () => {
     try {
       const res = await api.forgotPassword(forgotEmail.trim());
       setForgotMsg(res.message || 'Password reset request logged and sent to Super Admin.');
+      setCanVerifyOtp(Boolean(res.can_verify_otp));
+      setOtpCompleted(false);
       setForgotSubmitted(true);
     } catch (err) {
       setForgotError(err.message || 'Unable to process password reset request. Please check the email and try again.');
+    } finally {
+      setForgotLoading(false);
+    }
+  };
+
+  const handleOtpResetSubmit = async (e) => {
+    e.preventDefault();
+    setForgotError('');
+    setForgotLoading(true);
+    try {
+      const res = await api.resetPasswordWithOTP(forgotEmail.trim(), otpCode.trim(), newResetPassword.trim());
+      setForgotMsg(res.message || 'Password updated successfully.');
+      setCanVerifyOtp(false);
+      setOtpCompleted(true);
+    } catch (err) {
+      setForgotError(err.message || 'Failed to verify OTP.');
     } finally {
       setForgotLoading(false);
     }
@@ -108,6 +130,10 @@ export const Login = () => {
                   onClick={() => {
                     setForgotSubmitted(false);
                     setForgotError('');
+                    setCanVerifyOtp(false);
+                    setOtpCompleted(false);
+                    setOtpCode('');
+                    setNewResetPassword('');
                     setShowForgotModal(true);
                   }}
                   className="text-[11px] font-semibold text-[#8B5CF6] hover:text-purple-300 transition-colors cursor-pointer"
@@ -200,15 +226,74 @@ export const Login = () => {
                   </button>
                 </div>
               </form>
+            ) : canVerifyOtp ? (
+              <form onSubmit={handleOtpResetSubmit} className="space-y-4">
+                {forgotError && (
+                  <div className="p-3 bg-rose-950/70 border border-rose-700 text-rose-200 rounded-xl text-xs font-semibold flex items-center gap-2">
+                    <AlertCircle size={15} className="text-rose-400 shrink-0" />
+                    <span>{forgotError}</span>
+                  </div>
+                )}
+                <p className="text-xs text-emerald-300 bg-emerald-950/40 border border-emerald-800 p-3 rounded-xl">
+                  {forgotMsg}
+                </p>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-300 uppercase mb-1">6-Digit OTP from Email</label>
+                  <input
+                    type="text"
+                    required
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                    placeholder="Enter 6-digit OTP"
+                    className="w-full p-2.5 bg-[#0D162B] border border-[#23355D] rounded-xl text-white text-sm font-mono tracking-widest"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-300 uppercase mb-1">New Password (min 6 characters)</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={newResetPassword}
+                    onChange={(e) => setNewResetPassword(e.target.value)}
+                    placeholder="Enter new password"
+                    className="w-full p-2.5 bg-[#0D162B] border border-[#23355D] rounded-xl text-white text-sm"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2 border-t border-[#23355D]">
+                  <button
+                    type="button"
+                    onClick={() => { setShowForgotModal(false); setForgotSubmitted(false); setCanVerifyOtp(false); }}
+                    className="px-3.5 py-2 text-xs font-semibold text-slate-300 hover:bg-[#162345] rounded-xl border border-[#23355D] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={forgotLoading}
+                    className="px-4 py-2 text-xs bg-[#7C3AED] hover:bg-purple-700 text-white font-bold rounded-xl shadow border border-purple-400 cursor-pointer"
+                  >
+                    {forgotLoading ? 'Updating...' : 'Reset Password'}
+                  </button>
+                </div>
+              </form>
             ) : (
               <div className="text-center py-4 space-y-3">
                 <CheckCircle2 size={40} className="text-emerald-400 mx-auto" />
-                <h4 className="font-bold text-sm text-white">Reset Ticket Recorded</h4>
+                <h4 className="font-bold text-sm text-white">
+                  {otpCompleted ? 'Password Reset Successful' : 'Reset Request Recorded'}
+                </h4>
                 <p className="text-xs text-slate-300">
                   {forgotMsg || 'Instructions have been logged. Please contact your Super Admin for password reset verification.'}
                 </p>
                 <button
-                  onClick={() => { setShowForgotModal(false); setForgotSubmitted(false); setForgotEmail(''); }}
+                  onClick={() => {
+                    setShowForgotModal(false);
+                    setForgotSubmitted(false);
+                    setCanVerifyOtp(false);
+                    setOtpCompleted(false);
+                    setForgotEmail('');
+                  }}
                   className="px-4 py-2 text-xs bg-[#162345] hover:bg-[#1E293B] text-white font-bold rounded-xl border border-[#23355D] cursor-pointer"
                 >
                   Return to Sign In
