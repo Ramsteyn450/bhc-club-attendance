@@ -466,6 +466,87 @@ def send_to_coordinator(event_id):
         'coordinators_notified': [c.email for c in coordinators]
     }), 200
 
+# 6b. List Received OD Reports for Coordinator (with direct preview/download/print support)
+@report_bp.route('/received-od-reports', methods=['GET'])
+@role_required(['SUPER_ADMIN', 'COORDINATOR'])
+def get_received_od_reports():
+    current_user = get_current_user()
+    query = DispatchRecord.query
+    if current_user and current_user.role == 'COORDINATOR':
+        query = query.filter(
+            (DispatchRecord.sent_to_coordinator_id == current_user.id) |
+            (DispatchRecord.sent_to_coordinator_id.is_(None))
+        )
+
+    records = query.order_by(DispatchRecord.dispatched_at.desc()).all()
+    results = []
+    seen_event_ids = set()
+
+    for rec in records:
+        # For Super Admin (who would otherwise see 4 rows per dispatch, 1 per coordinator), deduplicate by event+timestamp
+        if current_user and current_user.role == 'SUPER_ADMIN':
+            key = (rec.event_id, rec.dispatched_at.strftime('%Y-%m-%d %H:%M') if rec.dispatched_at else rec.id)
+            if key in seen_event_ids:
+                continue
+            seen_event_ids.add(key)
+
+        ev = rec.event
+        clb = rec.club
+        if not ev:
+            continue
+
+        session = AttendanceSession.query.filter_by(event_id=ev.id).first()
+        present_count = AttendanceRecord.query.filter_by(session_id=session.id, status='PRESENT').count() if session else 0
+        ev_dict = ev.to_dict()
+
+        results.append({
+            'id': rec.id,
+            'event_id': ev.id,
+            'club_id': rec.club_id,
+            'club_name': clb.name if clb else f"Club {rec.club_id}",
+            'club_code': clb.club_code if clb else f"CLUB-{rec.club_id:02d}",
+            'event_title': ev.title,
+            'event_date': ev_dict.get('event_date'),
+            'day_of_week': ev_dict.get('day_of_week'),
+            'number_of_days': ev.number_of_days or 1,
+            'venue': ev.venue,
+            'event_time': ev.event_time,
+            'sent_by': rec.sent_by.full_name if rec.sent_by else 'Club Admin',
+            'dispatched_at': rec.dispatched_at.strftime('%Y-%m-%d %H:%M:%S') if rec.dispatched_at else None,
+            'status': rec.status,
+            'report_type': rec.report_type,
+            'present_count': present_count
+        })
+
+    return jsonify({'reports': results}), 200
+
+# 6c. Structured OD Preview JSON for Screen Preview & Direct Browser Print
+@report_bp.route('/official-od-preview/<int:event_id>', methods=['GET'])
+@role_required(['SUPER_ADMIN', 'CLUB_ADMIN', 'COORDINATOR'])
+def get_official_od_preview(event_id):
+    event = Event.query.get(event_id)
+    if not event:
+        return jsonify({'message': 'Program not found'}), 404
+
+    authorized, err_msg = enforce_club_access(event.club_id)
+    if not authorized:
+        return jsonify({'message': err_msg}), 403
+
+    club = Club.query.get(event.club_id)
+    session = AttendanceSession.query.filter_by(event_id=event_id).first()
+
+    if not session or session.state not in ('SUBMITTED', 'LOCKED'):
+        return jsonify({'message': 'Attendance must be submitted before viewing the OD report.'}), 400
+
+    records = AttendanceRecord.query.filter_by(session_id=session.id).all()
+    present_records = [r.to_dict() for r in records if r.status == 'PRESENT']
+
+    return jsonify({
+        'event': event.to_dict(),
+        'club': club.to_dict() if club else {'id': event.club_id, 'name': f'Club {event.club_id:02d}'},
+        'present_students': present_records
+    }), 200
+
 # 7. Coordinator Institutional Analytics API
 @report_bp.route('/coordinator-analytics', methods=['GET'])
 @role_required(['SUPER_ADMIN', 'COORDINATOR'])

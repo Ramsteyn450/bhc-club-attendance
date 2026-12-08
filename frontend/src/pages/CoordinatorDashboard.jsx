@@ -1,16 +1,27 @@
 import React, { useState, useEffect } from 'react';
+import ReactDOM from 'react-dom';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { AnalyticsView } from '../components/AnalyticsView';
+import { OfficialODPrintForm } from '../components/OfficialODPrintForm';
 import { 
-  Layers, BarChart3, Activity, Search, Filter, ArrowUpDown, CheckCircle, XCircle, Eye, ArrowLeft, Users, Calendar, Award 
+  Layers, BarChart3, Activity, Search, Filter, ArrowUpDown, CheckCircle, XCircle, Eye, ArrowLeft, Users, Calendar, Award, FileText, Download, Printer, Loader2 
 } from 'lucide-react';
 
-export const CoordinatorDashboard = ({ activeTab = 'dashboard' }) => {
+export const CoordinatorDashboard = ({
+  activeTab = 'dashboard',
+  initialODEventId = null,
+  onClearInitialODEvent
+}) => {
   const { showToast, clearToasts } = useToast();
   const [subTab, setSubTab] = useState(activeTab);
   const [clubs, setClubs] = useState([]);
   const [corrections, setCorrections] = useState([]);
+  const [receivedODReports, setReceivedODReports] = useState([]);
+  const [odPreviewData, setOdPreviewData] = useState(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [downloadingEventId, setDownloadingEventId] = useState(null);
+  const [printingPreview, setPrintingPreview] = useState(false);
   
   // Search & Filter Controls for 32 Clubs Overview
   const [searchClub, setSearchClub] = useState('');
@@ -29,12 +40,27 @@ export const CoordinatorDashboard = ({ activeTab = 'dashboard' }) => {
     loadCoordinatorData();
   }, []);
 
+  useEffect(() => {
+    if (initialODEventId) {
+      setSubTab('od_reports');
+      openODPreview(initialODEventId);
+      if (onClearInitialODEvent) onClearInitialODEvent();
+    }
+  }, [initialODEventId]);
+
   const loadCoordinatorData = async () => {
     const data = await api.getCoordinatorAnalytics();
     if (data && data.clubs_analytics && data.clubs_analytics.length > 0) {
       setClubs(data.clubs_analytics);
     } else {
       generateFallback32Clubs();
+    }
+
+    try {
+      const dispatched = await api.getReceivedODReports();
+      setReceivedODReports(dispatched);
+    } catch (err) {
+      console.warn('Failed to fetch received OD reports:', err);
     }
 
     const corrList = await api.getCorrectionRequests();
@@ -127,6 +153,60 @@ export const CoordinatorDashboard = ({ activeTab = 'dashboard' }) => {
   const openRejectModal = (req) => {
     setRejectModalReq(req);
     setRejectionReason('Correction request does not satisfy official Deanery verification criteria.');
+  };
+
+  const triggerPortalPrint = async () => {
+    setPrintingPreview(true);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const images = Array.from(document.querySelectorAll('#coord-od-print-document img'));
+    await Promise.all(
+      images.map(img => {
+        if (img.complete) return Promise.resolve();
+        return new Promise(resolve => {
+          img.onload = resolve;
+          img.onerror = resolve;
+        });
+      })
+    );
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        window.print();
+        setPrintingPreview(false);
+      });
+    });
+  };
+
+  const openODPreview = async (eventId, autoPrint = false) => {
+    setLoadingPreview(true);
+    try {
+      const preview = await api.getOfficialODPreview(eventId);
+      setOdPreviewData(preview);
+      if (autoPrint) {
+        setTimeout(() => {
+          triggerPortalPrint();
+        }, 80);
+      }
+    } catch (err) {
+      showToast(err.message || 'Failed to load OD report preview.', 'error', 3000);
+    } finally {
+      setLoadingPreview(false);
+    }
+  };
+
+  const handleDownloadReceivedPDF = async (reportItem) => {
+    const evId = reportItem.event_id || reportItem.id;
+    setDownloadingEventId(evId);
+    try {
+      const safeClub = (reportItem.club_name || 'Club').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const safeProg = (reportItem.event_title || reportItem.title || 'Program').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const filename = `BHC_OD_Report_${safeClub}_${safeProg}_${reportItem.event_date || ''}.pdf`;
+      await api.downloadOfficialODPDF(evId, filename);
+      showToast('Official OD PDF downloaded successfully.', 'success', 3000);
+    } catch (err) {
+      showToast(err.message || 'Failed to download OD PDF.', 'error', 3000);
+    } finally {
+      setDownloadingEventId(null);
+    }
   };
 
   // Filter & Sort Logic for 32 Clubs
@@ -312,6 +392,222 @@ export const CoordinatorDashboard = ({ activeTab = 'dashboard' }) => {
             </div>
           )}
         </div>
+      ) : subTab === 'od_reports' ? (
+        /* RECEIVED OD REPORTS MODULE — RECEIVE, PREVIEW, DOWNLOAD PDF & PRINT */
+        <div className="space-y-6">
+          <style>{`
+            @media screen {
+              #coord-od-print-document {
+                display: none !important;
+              }
+            }
+
+            @media print {
+              @page {
+                size: A4 portrait;
+                margin: 12mm 15mm;
+              }
+
+              #root {
+                display: none !important;
+              }
+
+              html, body {
+                margin: 0 !important;
+                padding: 0 !important;
+                background: white !important;
+                color: #000000 !important;
+                width: 100% !important;
+                height: auto !important;
+                overflow: visible !important;
+              }
+
+              #coord-od-print-document {
+                display: block !important;
+                visibility: visible !important;
+                position: static !important;
+                width: 100% !important;
+                background: white !important;
+                color: #000000 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                box-shadow: none !important;
+                border: none !important;
+              }
+
+              #coord-od-print-document * {
+                visibility: visible !important;
+                color: #000000 !important;
+              }
+
+              #coord-od-print-document table {
+                width: 100% !important;
+                border-collapse: collapse !important;
+              }
+
+              #coord-od-print-document th, #coord-od-print-document td {
+                border: 1px solid #000000 !important;
+                padding: 6px 8px !important;
+                color: #000000 !important;
+              }
+
+              #coord-od-print-document th {
+                background-color: #FFFFFF !important;
+                font-weight: bold !important;
+              }
+
+              #coord-od-print-document tr {
+                page-break-inside: avoid !important;
+              }
+            }
+          `}</style>
+
+          {odPreviewData ? (
+            <div className="space-y-4">
+              <div className="no-print bg-[#111C35] p-4 rounded-2xl border border-[#23355D] flex flex-wrap justify-between items-center gap-3">
+                <button
+                  onClick={() => setOdPreviewData(null)}
+                  className="bg-[#162345] hover:bg-[#1E293B] text-slate-200 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-[#23355D] cursor-pointer"
+                >
+                  <ArrowLeft size={14} /> Back to Received OD Reports
+                </button>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => handleDownloadReceivedPDF({
+                      event_id: odPreviewData.event?.id,
+                      club_name: odPreviewData.club?.name,
+                      event_title: odPreviewData.event?.title,
+                      event_date: odPreviewData.event?.event_date
+                    })}
+                    disabled={downloadingEventId === odPreviewData.event?.id}
+                    className="bg-[#7C3AED] hover:bg-purple-700 disabled:opacity-50 text-white text-xs font-bold px-3.5 py-2 rounded-xl border border-purple-400 flex items-center gap-1.5 cursor-pointer shadow"
+                  >
+                    {downloadingEventId === odPreviewData.event?.id ? (
+                      <><Loader2 size={14} className="animate-spin" /> Downloading...</>
+                    ) : (
+                      <><Download size={14} /> Download OD PDF</>
+                    )}
+                  </button>
+
+                  <button
+                    onClick={triggerPortalPrint}
+                    disabled={printingPreview}
+                    className="bg-emerald-800 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer shadow"
+                  >
+                    {printingPreview ? (
+                      <><Loader2 size={14} className="animate-spin" /> Preparing Print...</>
+                    ) : (
+                      <><Printer size={14} /> Print OD Form</>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <OfficialODPrintForm
+                club={odPreviewData.club}
+                selectedEvent={odPreviewData.event}
+                presentStudents={odPreviewData.present_students || []}
+              />
+            </div>
+          ) : (
+            <div className="bg-[#111C35] rounded-2xl shadow-xl border border-[#23355D] p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-[#23355D] pb-3">
+                <div>
+                  <h3 className="font-serif font-bold text-white text-base flex items-center gap-2">
+                    <FileText className="text-cyan-400" size={20} /> Received OD Attendance Reports ({receivedODReports.length})
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Official OD recommendation PDFs submitted by Club Admins. View, download, or print directly.
+                  </p>
+                </div>
+                <button
+                  onClick={loadCoordinatorData}
+                  className="bg-[#162345] hover:bg-[#1E293B] text-slate-200 px-3 py-1.5 rounded-xl text-xs font-bold border border-[#23355D] cursor-pointer"
+                >
+                  Refresh List
+                </button>
+              </div>
+
+              {loadingPreview && (
+                <div className="p-4 bg-[#162345] rounded-xl border border-purple-500/40 text-xs text-purple-200 flex items-center gap-2">
+                  <Loader2 size={15} className="animate-spin" /> Loading Official OD Form...
+                </div>
+              )}
+
+              {receivedODReports.length === 0 ? (
+                <div className="p-10 text-center bg-[#0D162B] rounded-2xl border border-[#23355D] space-y-2">
+                  <FileText size={32} className="text-slate-500 mx-auto opacity-60" />
+                  <p className="text-sm font-bold text-slate-300">No OD reports dispatched yet.</p>
+                  <p className="text-xs text-slate-500">
+                    When a Club Admin submits attendance and clicks "Send to Coordinator", the report and PDF appear here immediately.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-[#162345] text-slate-200 font-bold">
+                      <tr>
+                        <th className="p-3">Club</th>
+                        <th className="p-3">Programme</th>
+                        <th className="p-3">Event Date</th>
+                        <th className="p-3 text-center">Present</th>
+                        <th className="p-3">Submitted By</th>
+                        <th className="p-3">Received At</th>
+                        <th className="p-3 text-center">Actions (PDF / Print)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#23355D]">
+                      {receivedODReports.map((rep) => (
+                        <tr key={rep.id} className="hover:bg-[#162345]">
+                          <td className="p-3 font-bold text-white">
+                            {rep.club_name}
+                            <span className="block text-[10px] font-mono text-amber-300">{rep.club_code}</span>
+                          </td>
+                          <td className="p-3 font-semibold text-cyan-300">{rep.event_title}</td>
+                          <td className="p-3 text-slate-300 font-mono">
+                            {rep.event_date}
+                            <span className="block text-[10px] text-slate-400">{rep.day_of_week}</span>
+                          </td>
+                          <td className="p-3 text-center">
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-700">
+                              {rep.present_count} Students
+                            </span>
+                          </td>
+                          <td className="p-3 text-slate-300">{rep.sent_by}</td>
+                          <td className="p-3 font-mono text-[11px] text-slate-400">{rep.dispatched_at}</td>
+                          <td className="p-3">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <button
+                                onClick={() => openODPreview(rep.event_id, false)}
+                                className="bg-[#162345] hover:bg-[#1E293B] text-cyan-300 font-bold text-[11px] px-2.5 py-1.5 rounded-lg border border-[#23355D] flex items-center gap-1 cursor-pointer"
+                              >
+                                <Eye size={12} /> View
+                              </button>
+                              <button
+                                onClick={() => handleDownloadReceivedPDF(rep)}
+                                disabled={downloadingEventId === rep.event_id}
+                                className="bg-[#7C3AED] hover:bg-purple-700 disabled:opacity-50 text-white font-bold text-[11px] px-2.5 py-1.5 rounded-lg border border-purple-400 flex items-center gap-1 cursor-pointer shadow"
+                              >
+                                <Download size={12} /> PDF
+                              </button>
+                              <button
+                                onClick={() => openODPreview(rep.event_id, true)}
+                                className="bg-emerald-800 hover:bg-emerald-700 text-white font-bold text-[11px] px-2.5 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer shadow"
+                              >
+                                <Printer size={12} /> Print
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       ) : subTab === 'analytics' ? (
         /* PART 2: INSTITUTIONAL ANALYTICS (REQUIREMENT PART 2) */
         <AnalyticsView userRole="COORDINATOR" />
@@ -466,6 +762,16 @@ export const CoordinatorDashboard = ({ activeTab = 'dashboard' }) => {
             </div>
           </div>
         </div>
+      )}
+      {/* Dedicated Portal for Coordinator OD Print Media Attached Directly to document.body */}
+      {odPreviewData && typeof document !== 'undefined' && ReactDOM.createPortal(
+        <OfficialODPrintForm
+          id="coord-od-print-document"
+          club={odPreviewData.club}
+          selectedEvent={odPreviewData.event}
+          presentStudents={odPreviewData.present_students || []}
+        />,
+        document.body
       )}
     </div>
   );

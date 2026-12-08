@@ -13,7 +13,6 @@ export const SuperAdminDashboard = ({ activeTab = 'dashboard' }) => {
   const [overview, setOverview] = useState(null);
   const [clubs, setClubs] = useState([]);
   const [users, setUsers] = useState([]);
-  const [coordinators, setCoordinators] = useState([]);
   const [students, setStudents] = useState([]);
   const [events, setEvents] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
@@ -34,13 +33,9 @@ export const SuperAdminDashboard = ({ activeTab = 'dashboard' }) => {
   // Modals
   const [selectedClub, setSelectedClub] = useState(null);
   const [showNewClubModal, setShowNewClubModal] = useState(false);
-  const [showNewUserModal, setShowNewUserModal] = useState(false);
-  const [editingUser, setEditingUser] = useState(null); // { id, full_name, email, role, club_id }
-  const [userModalError, setUserModalError] = useState('');
 
   // Forms
   const [newClub, setNewClub] = useState({ name: '', category: 'Extension Activities', description: '' });
-  const [newUser, setNewUser] = useState({ full_name: '', email: '', password: '', role: 'CLUB_ADMIN', club_id: 1 });
 
   useEffect(() => {
     setSubTab(activeTab);
@@ -62,9 +57,6 @@ export const SuperAdminDashboard = ({ activeTab = 'dashboard' }) => {
 
       const usrs = await api.getUsers();
       if (usrs && Array.isArray(usrs)) setUsers(usrs);
-
-      const coords = await api.getCoordinators();
-      if (coords && Array.isArray(coords)) setCoordinators(coords);
 
       const stds = await api.getStudentsDirectory();
       if (stds && Array.isArray(stds)) setStudents(stds);
@@ -109,65 +101,6 @@ export const SuperAdminDashboard = ({ activeTab = 'dashboard' }) => {
       loadAllAdminData();
     } catch (err) {
       showToast(err.message || 'Failed to create club.', 'error', 3000);
-    }
-  };
-
-  const handleCreateUser = async (e) => {
-    e.preventDefault();
-    try {
-      const res = await api.createUser(newUser);
-      showToast(res.message || 'User created successfully!', 'success', 3000);
-      setShowNewUserModal(false);
-      loadAllAdminData();
-    } catch (err) {
-      showToast(err.message || 'Failed to create user.', 'error', 3000);
-    }
-  };
-
-  // Open Edit User Modal
-  const handleOpenEditUser = (userItem) => {
-    setUserModalError('');
-    setEditingUser({
-      id: userItem.id,
-      full_name: userItem.full_name || '',
-      email: userItem.email || '',
-      role: userItem.role || 'CLUB_ADMIN',
-      club_id: userItem.club_id || 1,
-      club_name: userItem.club_name || `Club ${userItem.club_id || 1}`
-    });
-  };
-
-  // Save Edit User
-  const handleSaveEditUser = async (e) => {
-    e.preventDefault();
-    if (!editingUser) return;
-
-    if (!editingUser.full_name.trim()) {
-      setUserModalError('Full Name is required.');
-      return;
-    }
-    if (!editingUser.email.trim() || !editingUser.email.includes('@')) {
-      setUserModalError('A valid institutional Email Address is required.');
-      return;
-    }
-
-    setUserModalError('');
-    try {
-      const res = await api.updateUser(editingUser.id, {
-        full_name: editingUser.full_name.trim(),
-        email: editingUser.email.trim().toLowerCase(),
-        club_id: editingUser.role === 'CLUB_ADMIN' ? parseInt(editingUser.club_id) : undefined
-      });
-
-      if (res && res.message) {
-        showToast('User account updated successfully.', 'success', 3000);
-        setEditingUser(null);
-        await loadAllAdminData();
-      } else {
-        setUserModalError(res?.message || 'Failed to update user account.');
-      }
-    } catch (err) {
-      setUserModalError(err.message || 'Failed to update user account.');
     }
   };
 
@@ -234,7 +167,7 @@ export const SuperAdminDashboard = ({ activeTab = 'dashboard' }) => {
             Bishop Heber College System Administration Portal
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Full institutional governance across 32 Clubs, 37 Users, 4 Coordinators, and 960 Enrolled Students.
+            Full institutional governance across 32 Clubs, 37 Users, and 960 Enrolled Students.
           </p>
         </div>
       </div>
@@ -326,16 +259,13 @@ export const SuperAdminDashboard = ({ activeTab = 'dashboard' }) => {
           </div>
         </div>
       ) : subTab === 'users' ? (
-        /* USERS & ADMINS MODULE (WITH EDIT OPTION, CLEAN TABLE) */
+        /* USERS & ADMINS MODULE (READ-ONLY USER DETAILS ROSTER) */
         <div className="bg-[#111C35] rounded-2xl shadow-xl border border-[#23355D] p-5 space-y-4">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-[#23355D] pb-4">
             <div>
               <h3 className="font-serif font-bold text-white text-base">User Accounts & Administrators Roster ({users.length} Accounts)</h3>
-              <p className="text-xs text-slate-400">All 32 Club Admins, 4 Coordinators, and 1 Super Admin accounts with direct edit capability.</p>
+              <p className="text-xs text-slate-400">Read-only institutional directory of all 32 Club Admins, 4 Coordinators, and 1 Super Admin accounts.</p>
             </div>
-            <button onClick={() => setShowNewUserModal(true)} className="bg-[#7C3AED] hover:bg-purple-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow">
-              <Plus size={14} /> Create User Account
-            </button>
           </div>
 
           <div className="overflow-x-auto">
@@ -347,7 +277,6 @@ export const SuperAdminDashboard = ({ activeTab = 'dashboard' }) => {
                   <th className="p-3">Email Address</th>
                   <th className="p-3">Role</th>
                   <th className="p-3">Club / Assignment</th>
-                  <th className="p-3 text-center w-24">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#23355D]">
@@ -371,55 +300,11 @@ export const SuperAdminDashboard = ({ activeTab = 'dashboard' }) => {
                       <td className="p-3 font-medium text-slate-300">
                         {assignmentText}
                       </td>
-                      <td className="p-3 text-center">
-                        <button 
-                          onClick={() => handleOpenEditUser(u)} 
-                          className="px-3 py-1.5 bg-[#7C3AED] hover:bg-purple-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 mx-auto cursor-pointer shadow border border-purple-400 transition-all"
-                        >
-                          <Edit size={13} /> Edit
-                        </button>
-                      </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-          </div>
-        </div>
-      ) : subTab === 'coordinators' ? (
-        /* COORDINATORS ROSTER MODULE */
-        <div className="bg-[#111C35] rounded-2xl shadow-xl border border-[#23355D] p-5 space-y-4">
-          <div className="flex justify-between items-center border-b border-[#23355D] pb-3">
-            <div>
-              <h3 className="font-serif font-bold text-white text-base">The 4 Institutional Club Coordinators</h3>
-              <p className="text-xs text-slate-400">Governance & Review authority for attendance correction requests.</p>
-            </div>
-          </div>
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {coordinators.map((co) => (
-              <div key={co.id} className="bg-[#162345] p-5 rounded-2xl border border-[#23355D] space-y-3 flex flex-col justify-between hover:border-purple-500 transition-all">
-                <div className="space-y-1">
-                  <div className="flex justify-between items-start">
-                    <h4 className="font-serif font-bold text-white text-base">{co.full_name}</h4>
-                    <span className="text-[10px] font-bold text-amber-300 bg-[#7C3AED] px-2 py-0.5 rounded font-mono">COORDINATOR</span>
-                  </div>
-                  <p className="text-xs text-cyan-300 font-mono">{co.email}</p>
-                </div>
-
-                <div className="pt-2 text-xs text-slate-300 flex justify-between border-t border-[#23355D]">
-                  <span>Clubs Supervised: <strong className="text-white">32 Clubs</strong></span>
-                  <span>Authority: <strong className="text-emerald-400">Deanery OD Review</strong></span>
-                </div>
-
-                <button 
-                  onClick={() => handleOpenEditUser(co)}
-                  className="w-full py-2 bg-[#0D162B] hover:bg-[#1E293B] text-purple-300 border border-[#23355D] text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                >
-                  <Edit size={13} /> Edit Coordinator Details
-                </button>
-              </div>
-            ))}
           </div>
         </div>
       ) : subTab === 'reports' ? (
@@ -885,207 +770,6 @@ export const SuperAdminDashboard = ({ activeTab = 'dashboard' }) => {
                 ))}
               </tbody>
             </table>
-          </div>
-        </div>
-      )}
-
-      {/* EDIT USER ACCOUNT MODAL (REQUIREMENT 1-3) */}
-      {editingUser && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#111C35] max-w-lg w-full rounded-2xl p-6 shadow-2xl border-2 border-purple-500 space-y-4">
-            <div className="flex justify-between items-center border-b border-[#23355D] pb-3">
-              <h3 className="font-serif font-bold text-base text-white flex items-center gap-2">
-                <Edit size={18} className="text-purple-400" /> Edit User Account (ID #{editingUser.id})
-              </h3>
-              <button onClick={() => setEditingUser(null)} className="text-slate-400 hover:text-white cursor-pointer">
-                <X size={16} />
-              </button>
-            </div>
-
-            {userModalError && (
-              <div className="p-3 bg-rose-950/80 border border-rose-600 text-rose-300 rounded-xl text-xs font-semibold flex items-center gap-2">
-                <AlertCircle size={15} /> {userModalError}
-              </div>
-            )}
-
-            <form onSubmit={handleSaveEditUser} className="space-y-4 text-xs">
-              <div>
-                <label className="block text-slate-300 font-bold mb-1">Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={editingUser.full_name}
-                  onChange={(e) => setEditingUser({ ...editingUser, full_name: e.target.value })}
-                  className="w-full p-2.5 bg-[#162345] border border-[#23355D] rounded-xl text-white font-bold"
-                  placeholder="e.g. Dr. K. Radhakrishnan"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-300 font-bold mb-1">Email Address *</label>
-                <input
-                  type="email"
-                  required
-                  value={editingUser.email}
-                  onChange={(e) => setEditingUser({ ...editingUser, email: e.target.value })}
-                  className="w-full p-2.5 bg-[#162345] border border-[#23355D] rounded-xl text-cyan-300 font-mono font-bold"
-                  placeholder="e.g. staff.club01@bhc.edu.in"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-400 font-bold mb-1">Role (Read-Only)</label>
-                <input
-                  type="text"
-                  disabled
-                  value={editingUser.role}
-                  className="w-full p-2.5 bg-[#0D162B] border border-[#23355D] rounded-xl text-purple-300 font-mono font-bold opacity-75 cursor-not-allowed"
-                />
-              </div>
-
-              {editingUser.role === 'CLUB_ADMIN' ? (
-                <div>
-                  <label className="block text-slate-300 font-bold mb-1">Assigned Club</label>
-                  <select
-                    value={editingUser.club_id}
-                    onChange={(e) => setEditingUser({ ...editingUser, club_id: parseInt(e.target.value) })}
-                    className="w-full p-2.5 bg-[#162345] border border-[#23355D] rounded-xl text-white font-bold"
-                  >
-                    {clubs.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.club_code}) - {c.category}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : editingUser.role === 'COORDINATOR' ? (
-                <div className="bg-[#0D162B] p-3 rounded-xl border border-[#23355D] text-slate-400">
-                  <span className="font-bold text-slate-300 block mb-0.5">Assigned Scope:</span>
-                  Institutional Coordinator (Supervises all 32 extension clubs).
-                </div>
-              ) : (
-                <div className="bg-[#0D162B] p-3 rounded-xl border border-[#23355D] text-slate-400">
-                  <span className="font-bold text-slate-300 block mb-0.5">Assigned Scope:</span>
-                  Super Administrator (Full institutional governance).
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#23355D]">
-                <button
-                  type="button"
-                  onClick={() => setEditingUser(null)}
-                  className="px-4 py-2 bg-[#162345] hover:bg-[#1E293B] text-slate-300 font-bold rounded-xl text-xs cursor-pointer border border-[#23355D]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-[#7C3AED] hover:bg-purple-700 text-white font-extrabold rounded-xl text-xs shadow-lg border border-purple-400 flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Save size={14} /> Save Changes
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* CREATE USER MODAL */}
-      {showNewUserModal && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#111C35] max-w-md w-full rounded-2xl p-6 shadow-2xl border-2 border-purple-500 space-y-4">
-            <div className="flex justify-between items-center border-b border-[#23355D] pb-3">
-              <h3 className="font-serif font-bold text-base text-white flex items-center gap-2">
-                <Plus size={18} className="text-purple-400" /> Create User Account
-              </h3>
-              <button onClick={() => setShowNewUserModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
-                <X size={16} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateUser} className="space-y-4 text-xs">
-              <div>
-                <label className="block text-slate-300 font-bold mb-1">Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={newUser.full_name}
-                  onChange={(e) => setNewUser({ ...newUser, full_name: e.target.value })}
-                  className="w-full p-2.5 bg-[#162345] border border-[#23355D] rounded-xl text-white font-bold"
-                  placeholder="e.g. Dr. S. Albert"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-300 font-bold mb-1">Email Address *</label>
-                <input
-                  type="email"
-                  required
-                  value={newUser.email}
-                  onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
-                  className="w-full p-2.5 bg-[#162345] border border-[#23355D] rounded-xl text-cyan-300 font-mono font-bold"
-                  placeholder="e.g. admin.club33@bhc.edu.in"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-300 font-bold mb-1">Password *</label>
-                <input
-                  type="password"
-                  required
-                  value={newUser.password}
-                  onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
-                  className="w-full p-2.5 bg-[#162345] border border-[#23355D] rounded-xl text-white font-mono font-bold"
-                  placeholder="Enter initial secure password"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-300 font-bold mb-1">Role *</label>
-                <select
-                  value={newUser.role}
-                  onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
-                  className="w-full p-2.5 bg-[#162345] border border-[#23355D] rounded-xl text-purple-300 font-bold"
-                >
-                  <option value="CLUB_ADMIN">CLUB_ADMIN</option>
-                  <option value="COORDINATOR">COORDINATOR</option>
-                  <option value="SUPER_ADMIN">SUPER_ADMIN</option>
-                </select>
-              </div>
-
-              {newUser.role === 'CLUB_ADMIN' && (
-                <div>
-                  <label className="block text-slate-300 font-bold mb-1">Assigned Club</label>
-                  <select
-                    value={newUser.club_id}
-                    onChange={(e) => setNewUser({ ...newUser, club_id: parseInt(e.target.value) })}
-                    className="w-full p-2.5 bg-[#162345] border border-[#23355D] rounded-xl text-white font-bold"
-                  >
-                    {clubs.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.club_code})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#23355D]">
-                <button
-                  type="button"
-                  onClick={() => setShowNewUserModal(false)}
-                  className="px-4 py-2 bg-[#162345] hover:bg-[#1E293B] text-slate-300 font-bold rounded-xl text-xs cursor-pointer border border-[#23355D]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-[#7C3AED] hover:bg-purple-700 text-white font-extrabold rounded-xl text-xs shadow-lg border border-purple-400 flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Plus size={14} /> Create Account
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

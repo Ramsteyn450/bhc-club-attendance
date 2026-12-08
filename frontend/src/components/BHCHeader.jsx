@@ -2,10 +2,10 @@ import React, { useContext, useState, useEffect, useRef } from 'react';
 import { AuthContext } from '../context/AuthContext';
 import { api } from '../services/api';
 import { 
-  Search, ShieldCheck, Bell, CheckCircle2, XCircle, AlertCircle, FileText, Check, Clock, ChevronRight
+  Search, ShieldCheck, Bell, CheckCircle2, XCircle, AlertCircle, FileText, Check, Clock, Download, Printer
 } from 'lucide-react';
 
-export const BHCHeader = ({ title = "Dashboard" }) => {
+export const BHCHeader = ({ title = "Dashboard", onOpenODReport }) => {
   const { user } = useContext(AuthContext);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifications, setNotifications] = useState([]);
@@ -241,6 +241,39 @@ export const BHCHeader = ({ title = "Dashboard" }) => {
                           <span className="bg-[#0D162B] text-cyan-300 text-[9px] font-semibold px-1.5 py-0.5 rounded border border-[#23355D] truncate max-w-[140px]">
                             {notif.program_title}
                           </span>
+                        )}
+                        {notif.type === 'OD_DISPATCHED' && notif.program_id && (
+                          <div className="w-full flex items-center gap-2 pt-1.5">
+                            <button
+                              type="button"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                try {
+                                  if (!notif.is_read) handleMarkAsRead(notif.id);
+                                  await api.downloadOfficialODPDF(notif.program_id, `BHC_OD_Report_${notif.program_id}.pdf`);
+                                } catch (err) {
+                                  console.warn('PDF download failed', err);
+                                }
+                              }}
+                              className="bg-[#7C3AED] hover:bg-purple-700 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer shadow"
+                            >
+                              <Download size={11} /> Download PDF
+                            </button>
+                            {user?.role === 'COORDINATOR' && onOpenODReport && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (!notif.is_read) handleMarkAsRead(notif.id);
+                                  setIsDropdownOpen(false);
+                                  onOpenODReport(notif.program_id);
+                                }}
+                                className="bg-emerald-800 hover:bg-emerald-700 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer shadow"
+                              >
+                                <Printer size={11} /> View & Print
+                              </button>
+                            )}
+                          </div>
                         )}
                         {!notif.is_read && (
                           <button

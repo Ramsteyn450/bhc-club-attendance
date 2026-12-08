@@ -24,6 +24,7 @@ export const BHCSidebar = ({ activeTab, onTabChange, setActiveTab }) => {
 
   const coordinatorNavItems = [
     { id: 'dashboard', label: '32 Clubs Overview', icon: Layers },
+    { id: 'od_reports', label: 'Received OD Reports', icon: FileText },
     { id: 'analytics', label: 'Institutional Analytics', icon: BarChart3 },
     { id: 'corrections', label: 'Correction Requests', icon: Activity }
   ];
@@ -33,7 +34,6 @@ export const BHCSidebar = ({ activeTab, onTabChange, setActiveTab }) => {
     { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
     { id: 'clubs', label: 'Manage Clubs (32)', icon: Layers },
     { id: 'users', label: 'Users & Admins', icon: Users },
-    { id: 'coordinators', label: 'Coordinators (4)', icon: Award },
     { id: 'students', label: 'Students Directory', icon: Users },
     { id: 'reports', label: 'System Reports', icon: FileText },
     { id: 'audit', label: 'Activity Audit Logs', icon: Shield }
@@ -83,7 +83,10 @@ export const BHCSidebar = ({ activeTab, onTabChange, setActiveTab }) => {
           <nav className="space-y-1.5">
             {navItems.map((item) => {
               const Icon = item.icon;
-              const normalizedActive = (activeTab === 'od-report' && item.id === 'od_report') || activeTab === item.id;
+              const normalizedActive =
+                (activeTab === 'od-report' && item.id === 'od_report') ||
+                (activeTab === 'od-reports' && item.id === 'od_reports') ||
+                activeTab === item.id;
               
               return (
                 <button

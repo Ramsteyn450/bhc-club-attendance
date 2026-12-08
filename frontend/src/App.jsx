@@ -24,7 +24,7 @@ function AppContent() {
       return 'attendance';
     }
     if (role === 'SUPER_ADMIN') {
-      if (['clubs', 'users', 'coordinators', 'students', 'reports', 'system-reports', 'audit', 'audit-logs'].includes(path)) {
+      if (['clubs', 'users', 'students', 'reports', 'system-reports', 'audit', 'audit-logs'].includes(path)) {
         if (path === 'system-reports') return 'reports';
         if (path === 'audit-logs') return 'audit';
         return path;
@@ -32,8 +32,8 @@ function AppContent() {
       return 'dashboard';
     }
     if (role === 'COORDINATOR') {
-      if (['analytics', 'corrections'].includes(path)) {
-        return path;
+      if (['analytics', 'corrections', 'od_reports', 'od-reports'].includes(path)) {
+        return path === 'od-reports' ? 'od_reports' : path;
       }
       return 'dashboard';
     }
@@ -41,6 +41,7 @@ function AppContent() {
   };
 
   const [activeTab, setActiveTab] = useState('attendance');
+  const [notifODEventId, setNotifODEventId] = useState(null);
 
   useEffect(() => {
     if (user) {
@@ -55,11 +56,17 @@ function AppContent() {
     setActiveTab(tabId);
     // Push URL state for clean navigation
     const path = tabId === 'od_report' ? '/od-report' : 
+                 tabId === 'od_reports' ? '/od-reports' :
                  tabId === 'reports' ? '/system-reports' :
                  tabId === 'audit' ? '/audit-logs' : `/${tabId}`;
     if (window.location.pathname !== path) {
       window.history.pushState(null, '', path);
     }
+  };
+
+  const handleOpenODFromNotification = (programId) => {
+    setNotifODEventId(programId);
+    handleTabChange('od_reports');
   };
 
   if (loading) {
@@ -86,24 +93,33 @@ function AppContent() {
 
           {/* Right Main ERP Dashboard Workspace Area */}
           <div className="flex-grow flex flex-col min-w-0 bg-[#090D16] min-h-screen">
-            <BHCHeader title={
-              activeTab === 'attendance' ? 'Manual Attendance Management' :
-              (activeTab === 'od_report' || activeTab === 'od-report') ? 'Official OD Reports & Recommendation' :
-              activeTab === 'members' ? 'Enrolled Student Roster' :
-              activeTab === 'analytics' ? 'Visual Institutional Analytics' :
-              activeTab === 'reports' ? 'Institutional System Reports & Metrics' :
-              activeTab === 'users' ? 'User Accounts & Administrators Roster' :
-              activeTab === 'clubs' ? '32 Extension Clubs Governance' :
-              activeTab === 'coordinators' ? 'Institutional Coordinators Roster' :
-              activeTab === 'students' ? 'Global Students Directory' :
-              activeTab === 'audit' ? 'Activity Audit Logs' :
-              activeTab === 'dashboard' ? 'Institutional Governance Overview' : 'ERP Workspace'
-            } />
+            <BHCHeader
+              onOpenODReport={handleOpenODFromNotification}
+              title={
+                activeTab === 'attendance' ? 'Manual Attendance Management' :
+                (activeTab === 'od_report' || activeTab === 'od-report') ? 'Official OD Reports & Recommendation' :
+                (activeTab === 'od_reports' || activeTab === 'od-reports') ? 'Received OD Reports & Print Center' :
+                activeTab === 'members' ? 'Enrolled Student Roster' :
+                activeTab === 'analytics' ? 'Visual Institutional Analytics' :
+                activeTab === 'reports' ? 'Institutional System Reports & Metrics' :
+                activeTab === 'users' ? 'User Accounts & Administrators Roster' :
+                activeTab === 'clubs' ? '32 Extension Clubs Governance' :
+                activeTab === 'students' ? 'Global Students Directory' :
+                activeTab === 'audit' ? 'Activity Audit Logs' :
+                activeTab === 'dashboard' ? 'Institutional Governance Overview' : 'ERP Workspace'
+              }
+            />
 
             <main className="flex-grow p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
               {user.role === 'SUPER_ADMIN' && <SuperAdminDashboard activeTab={activeTab} />}
               {user.role === 'CLUB_ADMIN' && <ClubAdminDashboard activeTab={activeTab} />}
-              {user.role === 'COORDINATOR' && <CoordinatorDashboard activeTab={activeTab} />}
+              {user.role === 'COORDINATOR' && (
+                <CoordinatorDashboard
+                  activeTab={activeTab}
+                  initialODEventId={notifODEventId}
+                  onClearInitialODEvent={() => setNotifODEventId(null)}
+                />
+              )}
             </main>
           </div>
         </div>

@@ -497,6 +497,24 @@ export const api = {
     window.URL.revokeObjectURL(url);
   },
 
+  getReceivedODReports: async () => {
+    const res = await fetch(`${API_BASE_URL}/reports/received-od-reports`, {
+      headers: getAuthHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to load received OD reports.');
+    return data.reports || [];
+  },
+
+  getOfficialODPreview: async (eventId) => {
+    const res = await fetch(`${API_BASE_URL}/reports/official-od-preview/${eventId}`, {
+      headers: getAuthHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to load OD report preview.');
+    return data;
+  },
+
   downloadAnalyticsPDF: async (clubId, fallbackFilename = 'BHC_Analytics_Report.pdf') => {
     const url = clubId ? `${API_BASE_URL}/reports/analytics-pdf?club_id=${clubId}` : `${API_BASE_URL}/reports/analytics-pdf`;
     const res = await fetch(url, { headers: getAuthHeaders() });
