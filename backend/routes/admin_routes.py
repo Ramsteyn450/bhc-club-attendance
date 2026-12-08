@@ -156,13 +156,23 @@ def update_user(user_id):
 @admin_bp.route('/users/<int:user_id>/reset-password', methods=['POST'])
 @role_required(['SUPER_ADMIN'])
 def reset_password(user_id):
+    current_user = get_current_user()
     user = User.query.get(user_id)
     if not user:
         return jsonify({'message': 'User not found'}), 404
 
     data = request.get_json() or {}
-    new_pass = data.get('new_password', 'BhcUser@2026')
+    new_pass = str(data.get('new_password', '')).strip()
+    if len(new_pass) < 6:
+        return jsonify({'message': 'New password must be at least 6 characters long.'}), 400
+
     user.set_password(new_pass)
+    log = ActivityLog(
+        user_id=current_user.id if current_user else user.id,
+        action="PASSWORD_RESET_BY_ADMIN",
+        details=f"Super Admin reset password for {user.email} (ID #{user.id})."
+    )
+    db.session.add(log)
     db.session.commit()
     return jsonify({'message': f"Password for {user.email} reset successfully."}), 200
 

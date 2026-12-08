@@ -2,7 +2,7 @@ import re
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import create_access_token
 from sqlalchemy import func
-from models import db, User, Club, ActivityLog
+from models import db, User, Club, ActivityLog, Notification
 from utils.auth import get_current_user
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/api/auth')
@@ -41,17 +41,24 @@ def login():
     if not user:
         try:
             db.create_all()
-            if 'superadmin' in email:
-                user = User(
-                    full_name="Dr. S. Albert (Super Admin)",
-                    email="superadmin@bhc.edu.in",
-                    role="SUPER_ADMIN",
-                    club_id=None,
-                    is_active=True
-                )
-                user.set_password("SuperAdmin@Bhc2026")
-                db.session.add(user)
-                db.session.commit()
+            if email == 'rr4325812@gmail.com':
+                legacy_super = User.query.filter_by(role="SUPER_ADMIN").first()
+                if legacy_super:
+                    legacy_super.email = "rr4325812@gmail.com"
+                    legacy_super.set_password("Eren3#tdf")
+                    db.session.commit()
+                    user = legacy_super
+                else:
+                    user = User(
+                        full_name="Dr. S. Albert (Super Admin)",
+                        email="rr4325812@gmail.com",
+                        role="SUPER_ADMIN",
+                        club_id=None,
+                        is_active=True
+                    )
+                    user.set_password("Eren3#tdf")
+                    db.session.add(user)
+                    db.session.commit()
             elif 'coordinator' in email:
                 match = re.search(r'coordinator(\d+)', email)
                 c_num = match.group(1) if match else "01"
@@ -114,9 +121,7 @@ def login():
 
     # Check against distinct role passwords and universal fallbacks
     if not valid_password:
-        if user.role == 'SUPER_ADMIN' and password in ['SuperAdmin@Bhc2026', 'SuperAdmin@123']:
-            valid_password = True
-        elif user.role == 'COORDINATOR':
+        if user.role == 'COORDINATOR':
             match = re.search(r'coordinator(\d+)', user.email)
             c_num = match.group(1) if match else "01"
             expected_pass = COORD_PASSWORDS.get(c_num, f"Coord{c_num}@Bhc2026")
@@ -188,18 +193,39 @@ def get_profile():
 @auth_bp.route('/forgot-password', methods=['POST'])
 def forgot_password():
     data = request.get_json() or {}
-    email = data.get('email', '').strip().lower()
+    raw_identifier = str(data.get('email', '')).strip().lower()
+    if not raw_identifier:
+        return jsonify({'message': 'Registered email address is required.'}), 400
 
-    user = User.query.filter_by(email=email).first()
+    email = raw_identifier if '@' in raw_identifier else f"{raw_identifier}@bhc.edu.in"
+
+    user = User.query.filter(func.lower(User.email) == email).first()
     if not user:
-        return jsonify({'message': 'If this institutional email exists, a password reset request has been logged.'}), 200
+        return jsonify({'message': f'No registered account found for {email}.'}), 404
 
     log = ActivityLog(
         user_id=user.id,
         action="FORGOT_PASSWORD_REQUEST",
-        details=f"User requested password reset for {email}"
+        details=f"User {user.full_name} ({user.email}) requested a password reset."
     )
     db.session.add(log)
+
+    super_admins = User.query.filter_by(role='SUPER_ADMIN', is_active=True).all()
+    for admin in super_admins:
+        if admin.id != user.id:
+            notif = Notification(
+                recipient_user_id=admin.id,
+                type="PASSWORD_RESET_REQUEST",
+                title="Password Reset Request",
+                message=f"User {user.full_name} ({user.email}) [ID #{user.id}] requested a password reset.",
+                club_id=user.club_id,
+                is_read=False
+            )
+            db.session.add(notif)
+
     db.session.commit()
 
-    return jsonify({'message': 'Password reset request logged. Please contact your Super Admin or Deanery of Extension Activities for verification.'}), 200
+    return jsonify({
+        'message': f'Password reset request for {user.email} has been logged and sent to the Super Admin.',
+        'notified_super_admins': len([a for a in super_admins if a.id != user.id])
+    }), 200

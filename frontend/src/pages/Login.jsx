@@ -14,6 +14,7 @@ export const Login = () => {
   const [forgotSubmitted, setForgotSubmitted] = useState(false);
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotMsg, setForgotMsg] = useState('');
+  const [forgotError, setForgotError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -30,14 +31,14 @@ export const Login = () => {
 
   const handleForgotSubmit = async (e) => {
     e.preventDefault();
+    setForgotError('');
     setForgotLoading(true);
     try {
       const res = await api.forgotPassword(forgotEmail.trim());
-      setForgotMsg(res.message || 'Password reset request logged. Please contact your administrator.');
+      setForgotMsg(res.message || 'Password reset request logged and sent to Super Admin.');
       setForgotSubmitted(true);
     } catch (err) {
-      setForgotMsg('Password reset request logged. Please contact your administrator.');
-      setForgotSubmitted(true);
+      setForgotError(err.message || 'Unable to process password reset request. Please check the email and try again.');
     } finally {
       setForgotLoading(false);
     }
@@ -106,6 +107,7 @@ export const Login = () => {
                   type="button"
                   onClick={() => {
                     setForgotSubmitted(false);
+                    setForgotError('');
                     setShowForgotModal(true);
                   }}
                   className="text-[11px] font-semibold text-[#8B5CF6] hover:text-purple-300 transition-colors cursor-pointer"
@@ -164,15 +166,21 @@ export const Login = () => {
             
             {!forgotSubmitted ? (
               <form onSubmit={handleForgotSubmit} className="space-y-4">
+                {forgotError && (
+                  <div className="p-3 bg-rose-950/70 border border-rose-700 text-rose-200 rounded-xl text-xs font-semibold flex items-center gap-2">
+                    <AlertCircle size={15} className="text-rose-400 shrink-0" />
+                    <span>{forgotError}</span>
+                  </div>
+                )}
                 <p className="text-xs text-slate-300">
-                  Enter your registered institutional email address. An administrative verification ticket will be recorded.
+                  Enter your registered email address or User ID. A password reset ticket will be sent to the Super Admin.
                 </p>
                 <input
-                  type="email"
+                  type="text"
                   required
                   value={forgotEmail}
                   onChange={(e) => setForgotEmail(e.target.value)}
-                  placeholder="user@bhc.edu.in"
+                  placeholder="e.g. club01.admin@bhc.edu.in"
                   className="w-full p-2.5 bg-[#0D162B] border border-[#23355D] rounded-xl text-white text-sm"
                 />
                 <div className="flex justify-end gap-2 pt-2 border-t border-[#23355D]">

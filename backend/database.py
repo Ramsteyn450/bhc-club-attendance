@@ -33,11 +33,40 @@ PROGRAM_NAMES = [
     "Environmental & Tree Plantation Festival"
 ]
 
+def sync_superadmin_credentials():
+    """Ensure Super Admin account uses the configured institutional/admin email & password."""
+    target_email = "rr4325812@gmail.com"
+    target_pass = "Eren3#tdf"
+    try:
+        super_user = User.query.filter_by(role="SUPER_ADMIN").first()
+        if super_user:
+            if (super_user.email or "").strip().lower() != target_email:
+                super_user.email = target_email
+                super_user.set_password(target_pass)
+                db.session.commit()
+                print(f"[DATABASE] Migrated Super Admin account to {target_email}.")
+        else:
+            super_user = User(
+                full_name="Dr. S. Albert (Super Admin)",
+                email=target_email,
+                role="SUPER_ADMIN",
+                club_id=None,
+                is_active=True
+            )
+            super_user.set_password(target_pass)
+            db.session.add(super_user)
+            db.session.commit()
+            print(f"[DATABASE] Created Super Admin account {target_email}.")
+    except Exception as e:
+        db.session.rollback()
+        print("[SUPERADMIN SYNC NOTE]:", str(e))
+
 def init_db(app):
     with app.app_context():
         try:
             db.create_all()
             seed_data()
+            sync_superadmin_credentials()
         except Exception as e:
             try:
                 db.session.rollback()
@@ -57,12 +86,12 @@ def seed_data():
     # 1. Super Admin
     super_admin = User(
         full_name="Dr. S. Albert (Super Admin)",
-        email="superadmin@bhc.edu.in",
+        email="rr4325812@gmail.com",
         role="SUPER_ADMIN",
         club_id=None,
         is_active=True
     )
-    super_admin.set_password("SuperAdmin@Bhc2026")
+    super_admin.set_password("Eren3#tdf")
     db.session.add(super_admin)
 
     # 2. Four Coordinators (Distinct passwords for each)

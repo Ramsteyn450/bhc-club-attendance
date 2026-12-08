@@ -2,15 +2,20 @@ import React, { useContext, useState, useEffect, useRef } from 'react';
 import { AuthContext } from '../context/AuthContext';
 import { api } from '../services/api';
 import { 
-  Search, ShieldCheck, Bell, CheckCircle2, XCircle, AlertCircle, FileText, Check, Clock, Download, Printer
+  Search, ShieldCheck, Bell, CheckCircle2, XCircle, AlertCircle, FileText, Check, Clock, Download, Printer, KeyRound
 } from 'lucide-react';
+import { useToast } from '../context/ToastContext';
 
 export const BHCHeader = ({ title = "Dashboard", onOpenODReport }) => {
   const { user } = useContext(AuthContext);
+  const { showToast } = useToast();
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifications, setNotifications] = useState([]);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [resetModalTarget, setResetModalTarget] = useState(null);
+  const [newResetPassword, setNewResetPassword] = useState('');
+  const [resetSubmitting, setResetSubmitting] = useState(false);
   const dropdownRef = useRef(null);
 
   // Initial fetch and polling every 25 seconds
@@ -105,8 +110,34 @@ export const BHCHeader = ({ title = "Dashboard", onOpenODReport }) => {
         return <AlertCircle size={16} className="text-amber-400 shrink-0" />;
       case 'OD_DISPATCHED':
         return <FileText size={16} className="text-cyan-400 shrink-0" />;
+      case 'PASSWORD_RESET_REQUEST':
+        return <KeyRound size={16} className="text-amber-400 shrink-0" />;
       default:
         return <Bell size={16} className="text-purple-400 shrink-0" />;
+    }
+  };
+
+  const extractTargetUserId = (msg) => {
+    const m = String(msg || '').match(/\[ID #(\d+)\]/);
+    return m ? parseInt(m[1], 10) : null;
+  };
+
+  const handleConfirmResetPassword = async (e) => {
+    e.preventDefault();
+    if (!resetModalTarget?.userId) return;
+    setResetSubmitting(true);
+    try {
+      const res = await api.resetUserPassword(resetModalTarget.userId, newResetPassword.trim());
+      if (resetModalTarget.notifId) {
+        await handleMarkAsRead(resetModalTarget.notifId);
+      }
+      showToast(res.message || 'Password reset successfully.', 'success', 4000);
+      setResetModalTarget(null);
+      setNewResetPassword('');
+    } catch (err) {
+      showToast(err.message || 'Failed to reset password.', 'error', 4000);
+    } finally {
+      setResetSubmitting(false);
     }
   };
 
@@ -275,6 +306,27 @@ export const BHCHeader = ({ title = "Dashboard", onOpenODReport }) => {
                             )}
                           </div>
                         )}
+                        {notif.type === 'PASSWORD_RESET_REQUEST' && user?.role === 'SUPER_ADMIN' && extractTargetUserId(notif.message) && (
+                          <div className="w-full flex items-center gap-2 pt-1.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const targetId = extractTargetUserId(notif.message);
+                                setIsDropdownOpen(false);
+                                setNewResetPassword('');
+                                setResetModalTarget({
+                                  userId: targetId,
+                                  notifId: notif.id,
+                                  message: notif.message
+                                });
+                              }}
+                              className="bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer shadow"
+                            >
+                              <KeyRound size={11} /> Reset Password
+                            </button>
+                          </div>
+                        )}
                         {!notif.is_read && (
                           <button
                             onClick={(e) => handleMarkAsRead(notif.id, e)}
@@ -305,6 +357,55 @@ export const BHCHeader = ({ title = "Dashboard", onOpenODReport }) => {
           </div>
         )}
       </div>
+
+      {/* Super Admin Password Reset Modal (from Notification) */}
+      {resetModalTarget && (
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[#111C35] max-w-md w-full rounded-2xl p-6 shadow-2xl border-2 border-[#7C3AED] space-y-4">
+            <div className="flex justify-between items-center border-b border-[#23355D] pb-3">
+              <h3 className="font-serif font-bold text-base text-white flex items-center gap-2">
+                <KeyRound size={18} className="text-amber-400" /> Reset User Password
+              </h3>
+              <button onClick={() => setResetModalTarget(null)} className="text-slate-400 hover:text-white cursor-pointer">
+                ✕
+              </button>
+            </div>
+            <p className="text-xs text-slate-300 bg-[#0D162B] p-3 rounded-xl border border-[#23355D]">
+              {resetModalTarget.message}
+            </p>
+            <form onSubmit={handleConfirmResetPassword} className="space-y-4 text-xs">
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">New Password (min 6 characters) *</label>
+                <input
+                  type="text"
+                  required
+                  minLength={6}
+                  value={newResetPassword}
+                  onChange={(e) => setNewResetPassword(e.target.value)}
+                  placeholder="Enter new temporary password"
+                  className="w-full p-2.5 bg-[#162345] border border-[#23355D] rounded-xl text-white font-mono font-bold"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#23355D]">
+                <button
+                  type="button"
+                  onClick={() => setResetModalTarget(null)}
+                  className="px-3.5 py-2 bg-[#162345] hover:bg-[#1E293B] text-slate-300 font-bold rounded-xl border border-[#23355D] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={resetSubmitting}
+                  className="px-4 py-2 bg-[#7C3AED] hover:bg-purple-700 text-white font-bold rounded-xl border border-purple-400 cursor-pointer shadow"
+                >
+                  {resetSubmitting ? 'Resetting...' : 'Set New Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </header>
   );
 };

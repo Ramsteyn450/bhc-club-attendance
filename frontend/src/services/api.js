@@ -611,5 +611,16 @@ export const api = {
     } catch (e) {
       return { success: false };
     }
+  },
+
+  resetUserPassword: async (userId, newPassword) => {
+    const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/reset-password`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ new_password: newPassword })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to reset user password.');
+    return data;
   }
 };
