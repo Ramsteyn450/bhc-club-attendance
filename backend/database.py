@@ -1,3 +1,4 @@
+from sqlalchemy import inspect, text
 from models import db, User, Club, Student, Event, AttendanceSession, AttendanceRecord, ActivityLog
 from datetime import datetime, date, timedelta
 
@@ -33,6 +34,109 @@ PROGRAM_NAMES = [
     "Environmental & Tree Plantation Festival"
 ]
 
+def migrate_user_schema():
+    """Safely add new User management columns to pre-existing databases without data loss."""
+    try:
+        inspector = inspect(db.engine)
+        if 'users' not in inspector.get_table_names():
+            return
+
+        existing_cols = {col['name'] for col in inspector.get_columns('users')}
+        dialect = db.engine.dialect.name
+        ts_type = "TIMESTAMP NULL" if dialect == "postgresql" else "DATETIME NULL"
+        bool_false = "BOOLEAN NOT NULL DEFAULT FALSE" if dialect in ("postgresql", "sqlite") else "TINYINT(1) NOT NULL DEFAULT 0"
+
+        column_defs = [
+            ("user_code", "VARCHAR(50)"),
+            ("phone", "VARCHAR(25)"),
+            ("account_state", "VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'"),
+            ("must_change_password", bool_false),
+            ("token_version", "INTEGER NOT NULL DEFAULT 0"),
+            ("updated_at", ts_type),
+            ("password_changed_at", ts_type),
+            ("last_login_at", ts_type),
+        ]
+
+        added_any = False
+        with db.engine.begin() as conn:
+            for col_name, col_sql in column_defs:
+                if col_name not in existing_cols:
+                    conn.execute(text(f"ALTER TABLE users ADD COLUMN {col_name} {col_sql}"))
+                    added_any = True
+
+        backfill_existing_users()
+
+        # Ensure unique index on user_code exists after backfill
+        existing_indexes = {idx['name'] for idx in inspector.get_indexes('users')}
+        if 'ix_users_user_code' not in existing_indexes and 'uq_users_user_code' not in existing_indexes:
+            try:
+                with db.engine.begin() as conn:
+                    conn.execute(text("CREATE UNIQUE INDEX ix_users_user_code ON users (user_code)"))
+            except Exception:
+                pass
+
+        if added_any:
+            print("[DATABASE] Safely migrated users table with new account management columns.")
+    except Exception as e:
+        print("[USER MIGRATION NOTE]:", str(e))
+
+
+def backfill_existing_users():
+    """Populate user_code, phone, and account_state for existing user rows cleanly."""
+    try:
+        users = User.query.order_by(User.id.asc()).all()
+        if not users:
+            return
+
+        used_codes = {u.user_code.strip().upper() for u in users if u.user_code}
+        coord_idx = 0
+        changed = False
+
+        for u in users:
+            if not u.user_code:
+                if u.role == 'SUPER_ADMIN':
+                    candidate = "BHC-SA-001"
+                elif u.role == 'COORDINATOR':
+                    coord_idx += 1
+                    candidate = f"COORD-{coord_idx:02d}"
+                elif u.role == 'CLUB_ADMIN' and u.club_id:
+                    candidate = f"CLUB-{u.club_id:02d}-ADM"
+                else:
+                    candidate = f"USR-{u.id:03d}"
+
+                if candidate.upper() in used_codes:
+                    candidate = f"USR-{u.id:03d}"
+                u.user_code = candidate
+                used_codes.add(candidate.upper())
+                changed = True
+
+            if not u.phone:
+                u.phone = f"98424{u.id:05d}"[-10:] if u.id >= 10000 else f"98424{u.id:05d}"
+                changed = True
+
+            if not u.account_state:
+                u.account_state = 'ACTIVE' if u.is_active else 'DEACTIVATED'
+                changed = True
+
+            if u.token_version is None:
+                u.token_version = 0
+                changed = True
+
+            if u.must_change_password is None:
+                u.must_change_password = False
+                changed = True
+
+            if not u.updated_at:
+                u.updated_at = u.created_at or datetime.utcnow()
+                changed = True
+
+        if changed:
+            db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        print("[USER BACKFILL NOTE]:", str(e))
+
+
 def sync_superadmin_credentials():
     """Ensure Super Admin account uses the configured institutional/admin email & password."""
     target_email = "rr4325812@gmail.com"
@@ -43,15 +147,21 @@ def sync_superadmin_credentials():
             if (super_user.email or "").strip().lower() != target_email:
                 super_user.email = target_email
                 super_user.set_password(target_pass)
+                super_user.must_change_password = False
                 db.session.commit()
                 print(f"[DATABASE] Migrated Super Admin account to {target_email}.")
         else:
             super_user = User(
+                user_code="BHC-SA-001",
                 full_name="Dr. S. Albert (Super Admin)",
                 email=target_email,
+                phone="9842400001",
                 role="SUPER_ADMIN",
                 club_id=None,
-                is_active=True
+                is_active=True,
+                account_state="ACTIVE",
+                must_change_password=False,
+                token_version=0
             )
             super_user.set_password(target_pass)
             db.session.add(super_user)
@@ -65,6 +175,7 @@ def init_db(app):
     with app.app_context():
         try:
             db.create_all()
+            migrate_user_schema()
             seed_data()
             sync_superadmin_credentials()
         except Exception as e:
@@ -85,29 +196,39 @@ def seed_data():
 
     # 1. Super Admin
     super_admin = User(
+        user_code="BHC-SA-001",
         full_name="Dr. S. Albert (Super Admin)",
         email="rr4325812@gmail.com",
+        phone="9842400001",
         role="SUPER_ADMIN",
         club_id=None,
-        is_active=True
+        is_active=True,
+        account_state="ACTIVE",
+        must_change_password=False,
+        token_version=0
     )
     super_admin.set_password("Eren3#tdf")
     db.session.add(super_admin)
 
     # 2. Four Coordinators (Distinct passwords for each)
     coord_info = [
-        ("Dr. V. Anand (Coordinator 01 - Deanery)", "coordinator01@bhc.edu.in", "Coord01@Dean2026"),
-        ("Prof. R. Christopher (Coordinator 02 - Overall)", "coordinator02@bhc.edu.in", "Coord02@Club2026"),
-        ("Dr. M. Senthil (Coordinator 03 - Extension)", "coordinator03@bhc.edu.in", "Coord03@Extn2026"),
-        ("Dr. K. Rajan (Coordinator 04 - Student Affairs)", "coordinator04@bhc.edu.in", "Coord04@Stud2026")
+        ("COORD-01", "Dr. V. Anand (Coordinator 01 - Deanery)", "coordinator01@bhc.edu.in", "9842400002", "Coord01@Dean2026"),
+        ("COORD-02", "Prof. R. Christopher (Coordinator 02 - Overall)", "coordinator02@bhc.edu.in", "9842400003", "Coord02@Club2026"),
+        ("COORD-03", "Dr. M. Senthil (Coordinator 03 - Extension)", "coordinator03@bhc.edu.in", "9842400004", "Coord03@Extn2026"),
+        ("COORD-04", "Dr. K. Rajan (Coordinator 04 - Student Affairs)", "coordinator04@bhc.edu.in", "9842400005", "Coord04@Stud2026")
     ]
-    for c_name, c_mail, c_pass in coord_info:
+    for c_code, c_name, c_mail, c_phone, c_pass in coord_info:
         coord = User(
+            user_code=c_code,
             full_name=c_name,
             email=c_mail,
+            phone=c_phone,
             role="COORDINATOR",
             club_id=None,
-            is_active=True
+            is_active=True,
+            account_state="ACTIVE",
+            must_change_password=False,
+            token_version=0
         )
         coord.set_password(c_pass)
         db.session.add(coord)
@@ -135,11 +256,16 @@ def seed_data():
         # Create Club Admin for this specific club
         admin_email = f"club{idx:02d}.admin@bhc.edu.in"
         club_admin = User(
+            user_code=f"CLUB-{idx:02d}-ADM",
             full_name=f"Staff In-Charge ({club_name})",
             email=admin_email,
+            phone=f"9842400{idx + 5:03d}",
             role="CLUB_ADMIN",
             club_id=club.id,
-            is_active=True
+            is_active=True,
+            account_state="ACTIVE",
+            must_change_password=False,
+            token_version=0
         )
         club_admin.set_password(f"Club{idx:02d}@Bhc2026")
         db.session.add(club_admin)

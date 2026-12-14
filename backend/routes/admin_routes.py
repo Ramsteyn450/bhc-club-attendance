@@ -1,9 +1,150 @@
+import csv
+import io
+import re
+import secrets
+import string
 from datetime import datetime, date
-from flask import Blueprint, request, jsonify
-from models import db, User, Club, Student, Event, AttendanceSession, AttendanceRecord, ActivityLog
-from utils.auth import get_current_user, role_required
+import openpyxl
+from flask import Blueprint, request, jsonify, send_file
+from sqlalchemy import func
+from models import db, User, Club, Student, Event, AttendanceSession, AttendanceRecord, ActivityLog, Notification
+from utils.auth import get_current_user, role_required, validate_password_strength
+from utils.mailer import is_email_provider_configured, send_email
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/api/admin')
+
+ALLOWED_ROLES = {'SUPER_ADMIN', 'COORDINATOR', 'CLUB_ADMIN'}
+EMAIL_RE = re.compile(r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$')
+USER_CODE_RE = re.compile(r'^[A-Za-z0-9_\-]{3,40}$')
+
+
+def _normalize_phone(raw_phone):
+    """Validate phone string (10-15 digits after stripping formatting); return (ok, cleaned_or_err)."""
+    cleaned = re.sub(r'[\s\-\(\)]', '', str(raw_phone or '').strip())
+    if not cleaned:
+        return False, "Phone number is required."
+    digits = cleaned[1:] if cleaned.startswith('+') else cleaned
+    if not digits.isdigit() or not (10 <= len(digits) <= 15):
+        return False, "Phone number must contain 10 to 15 digits."
+    return True, cleaned
+
+
+def _generate_temp_password(length=12):
+    """Generate a cryptographically random temporary password meeting complexity rules."""
+    upper = secrets.choice(string.ascii_uppercase)
+    lower = secrets.choice(string.ascii_lowercase)
+    digit = secrets.choice(string.digits)
+    special = secrets.choice('@#$!%*')
+    pool = string.ascii_letters + string.digits + '@#$!%*'
+    rest = [secrets.choice(pool) for _ in range(max(length - 4, 4))]
+    chars = list(upper + lower + digit + special + ''.join(rest))
+    secrets.SystemRandom().shuffle(chars)
+    return ''.join(chars)
+
+
+def _resolve_club(club_id=None, club_ref=None):
+    """Resolve Club by numeric ID or club_code/name."""
+    if club_id is not None and str(club_id).strip() != '':
+        try:
+            return Club.query.get(int(club_id))
+        except (ValueError, TypeError):
+            pass
+    if club_ref is not None and str(club_ref).strip() != '':
+        ref = str(club_ref).strip()
+        if ref.isdigit():
+            c = Club.query.get(int(ref))
+            if c:
+                return c
+        return Club.query.filter(
+            (func.lower(Club.club_code) == ref.lower()) | (func.lower(Club.name) == ref.lower())
+        ).first()
+    return None
+
+
+def _validate_user_fields(data, existing_user=None):
+    """Validate user fields for creation or update. Returns (ok, cleaned_dict_or_err, status_code)."""
+    full_name = str(data.get('full_name', '')).strip()
+    user_code = str(data.get('user_code', '')).strip().upper()
+    email = str(data.get('email', '')).strip().lower()
+    raw_phone = str(data.get('phone', '')).strip()
+    role = str(data.get('role', existing_user.role if existing_user else 'CLUB_ADMIN')).strip().upper()
+    raw_club_id = data.get('club_id')
+    raw_club_ref = data.get('club_code')
+
+    if not full_name or len(full_name) < 2:
+        return False, "Full Name is required (minimum 2 characters).", 400
+    if not user_code or not USER_CODE_RE.match(user_code):
+        return False, "User ID must be 3-40 alphanumeric characters (letters, numbers, '-' or '_').", 400
+    if not email or not EMAIL_RE.match(email):
+        return False, "A valid email address is required.", 400
+
+    ok_phone, phone_val = _normalize_phone(raw_phone)
+    if not ok_phone:
+        return False, phone_val, 400
+
+    if role not in ALLOWED_ROLES:
+        return False, f"Invalid role '{role}'. Allowed roles: SUPER_ADMIN, COORDINATOR, CLUB_ADMIN.", 400
+
+    # Uniqueness checks (case-insensitive)
+    email_q = User.query.filter(func.lower(User.email) == email)
+    code_q = User.query.filter(func.lower(User.user_code) == user_code.lower())
+    if existing_user:
+        email_q = email_q.filter(User.id != existing_user.id)
+        code_q = code_q.filter(User.id != existing_user.id)
+
+    if email_q.first():
+        return False, f"Email '{email}' is already registered to another account.", 409
+    if code_q.first():
+        return False, f"User ID '{user_code}' is already assigned to another account.", 409
+
+    # Role & Club Assignment Rules
+    assigned_club = None
+    if role == 'CLUB_ADMIN':
+        assigned_club = _resolve_club(raw_club_id, raw_club_ref)
+        if not assigned_club:
+            return False, "Club Admins must be assigned to a valid Club.", 400
+    else:
+        if raw_club_id not in (None, '', 0, '0') or (raw_club_ref and str(raw_club_ref).strip()):
+            return False, f"{role.replace('_', ' ').title()} accounts cannot be restricted to a single club.", 400
+
+    return True, {
+        'full_name': full_name,
+        'user_code': user_code,
+        'email': email,
+        'phone': phone_val,
+        'role': role,
+        'club_id': assigned_club.id if assigned_club else None,
+        'club_name': assigned_club.name if assigned_club else None,
+    }, 200
+
+
+def _send_provisioning_email(user_obj, temp_password, subject_prefix="Account Provisioned"):
+    """Best-effort notification/provisioning email when mailer is configured."""
+    if not is_email_provider_configured():
+        return False
+    subject = f"BHC Club ERP — {subject_prefix} ({user_obj.user_code})"
+    text_body = (
+        f"Bishop Heber College — Club Attendance Management System\n\n"
+        f"Hello {user_obj.full_name},\n"
+        f"User ID: {user_obj.user_code}\n"
+        f"Email: {user_obj.email}\n"
+        f"Role: {user_obj.role}\n"
+        f"Temporary Password: {temp_password}\n\n"
+        f"You will be required to change this temporary password upon your next login."
+    )
+    html_body = (
+        f"<div style='font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;'>"
+        f"<h2 style='color:#0B192E;margin:0 0 8px;'>BHC Club Attendance ERP</h2>"
+        f"<p style='color:#475569;font-size:14px;'>Hello <strong>{user_obj.full_name}</strong> ({user_obj.user_code}),</p>"
+        f"<p style='color:#475569;font-size:14px;'>Your account ({user_obj.role}) has a temporary password issued:</p>"
+        f"<div style='background:#f1f5f9;padding:14px;border-radius:8px;text-align:center;margin:14px 0;'>"
+        f"<strong style='font-size:18px;letter-spacing:2px;color:#7C3AED;'>{temp_password}</strong>"
+        f"</div>"
+        f"<p style='color:#64748b;font-size:12px;'>Sign in with your Email or User ID and set a permanent password on your next login.</p>"
+        f"</div>"
+    )
+    ok, _, _ = send_email(user_obj.email, subject, html_body, text_body)
+    return ok
 
 # 1. SUPER ADMIN OVERVIEW METRICS
 @admin_bp.route('/overview', methods=['GET'])
@@ -63,43 +204,106 @@ def handle_clubs():
     db.session.commit()
     return jsonify({'message': 'Club created successfully', 'club': club.to_dict()}), 201
 
-# 3. GET & CREATE USERS (37 DEMO ACCOUNTS)
+# 3. GET & CREATE USERS (SEARCH, FILTER, VALIDATED PROVISIONING)
 @admin_bp.route('/users', methods=['GET', 'POST'])
 @role_required(['SUPER_ADMIN'])
 def handle_users():
     if request.method == 'GET':
-        role_filter = request.args.get('role')
+        role_filter = (request.args.get('role') or '').strip().upper()
+        club_filter = request.args.get('club_id', type=int)
+        state_filter = (request.args.get('account_state') or '').strip().upper()
+        search_q = (request.args.get('search') or '').strip().lower()
+
         query = User.query
         if role_filter:
             query = query.filter_by(role=role_filter)
+        if club_filter:
+            query = query.filter_by(club_id=club_filter)
+        if state_filter in ('ACTIVE', 'DEACTIVATED'):
+            query = query.filter_by(account_state=state_filter)
+
         users = query.order_by(User.id.asc()).all()
+        if search_q:
+            users = [
+                u for u in users
+                if search_q in (u.full_name or '').lower()
+                or search_q in (u.email or '').lower()
+                or search_q in (u.user_code or '').lower()
+                or search_q in f"#{u.id}"
+            ]
         return jsonify([u.to_dict() for u in users]), 200
 
+    current_user = get_current_user()
     data = request.get_json() or {}
-    full_name = data.get('full_name', '').strip()
-    email = data.get('email', '').strip().lower()
-    password = data.get('password', '').strip()
-    role = data.get('role', 'CLUB_ADMIN').strip()
-    club_id = data.get('club_id')
+    ok, cleaned_or_err, code = _validate_user_fields(data)
+    if not ok:
+        return jsonify({'message': cleaned_or_err}), code
 
-    if not full_name or not email or not password:
-        return jsonify({'message': 'Name, email, and password are required'}), 400
+    auto_generate = bool(data.get('auto_generate_password', False))
+    send_invite = bool(data.get('send_invite', False))
+    require_change = bool(data.get('must_change_password', True))
 
-    existing = User.query.filter_by(email=email).first()
-    if existing:
-        return jsonify({'message': f'User with email {email} already exists'}), 400
+    if auto_generate:
+        raw_password = _generate_temp_password()
+        require_change = True
+    else:
+        raw_password = str(data.get('password', '')).strip()
+        confirm_password = str(data.get('confirm_password', raw_password)).strip()
+        if raw_password != confirm_password:
+            return jsonify({'message': 'Initial password and confirmation password do not match.'}), 400
+        ok_pwd, pwd_err = validate_password_strength(raw_password)
+        if not ok_pwd:
+            return jsonify({'message': pwd_err}), 400
 
     user = User(
-        full_name=full_name,
-        email=email,
-        role=role,
-        club_id=club_id if role == 'CLUB_ADMIN' else None,
-        is_active=True
+        user_code=cleaned_or_err['user_code'],
+        full_name=cleaned_or_err['full_name'],
+        email=cleaned_or_err['email'],
+        phone=cleaned_or_err['phone'],
+        role=cleaned_or_err['role'],
+        club_id=cleaned_or_err['club_id'],
+        is_active=True,
+        account_state='ACTIVE',
+        must_change_password=require_change,
+        token_version=0
     )
-    user.set_password(password)
+    user.set_password(raw_password)
     db.session.add(user)
+    db.session.flush()
+
+    club_desc = cleaned_or_err['club_name'] or 'N/A'
+    log = ActivityLog(
+        user_id=current_user.id,
+        action="USER_ACCOUNT_CREATED",
+        details=(
+            f"Super Admin ({current_user.email}) created account ID #{user.id} [{user.user_code}] "
+            f"({user.full_name}, {user.email}) with role {user.role}, Club: {club_desc}."
+        )
+    )
+    db.session.add(log)
     db.session.commit()
-    return jsonify({'message': 'User created successfully', 'user': user.to_dict()}), 201
+
+    email_sent = _send_provisioning_email(user, raw_password, subject_prefix="Account Created") if send_invite else False
+
+    resp = {
+        'message': f"User account '{user.full_name}' ({user.user_code}) created successfully.",
+        'user': user.to_dict(),
+        'email_sent': email_sent
+    }
+    if auto_generate:
+        resp['temporary_password'] = raw_password
+    return jsonify(resp), 201
+
+
+# 3b. VIEW SINGLE USER ACCOUNT DETAILS
+@admin_bp.route('/users/<int:user_id>', methods=['GET'])
+@role_required(['SUPER_ADMIN'])
+def get_user_detail(user_id):
+    user = User.query.get(user_id)
+    if not user:
+        return jsonify({'message': 'User account not found'}), 404
+    return jsonify({'user': user.to_dict()}), 200
+
 
 # 4. EDIT USER ACCOUNT (SUPER ADMIN)
 @admin_bp.route('/users/<int:user_id>', methods=['PUT'])
@@ -111,48 +315,150 @@ def update_user(user_id):
         return jsonify({'message': 'User account not found'}), 404
 
     data = request.get_json() or {}
-    full_name = data.get('full_name', '').strip()
-    email = data.get('email', '').strip().lower()
-    club_id = data.get('club_id')
+    # Allow omitted role to keep existing role; disallow self-demotion from SUPER_ADMIN
+    if 'role' not in data or not str(data.get('role') or '').strip():
+        data['role'] = user.role
+    if user.id == current_user.id and str(data.get('role')).strip().upper() != 'SUPER_ADMIN':
+        return jsonify({'message': 'You cannot demote your own Super Admin role.'}), 400
 
-    if not full_name:
-        return jsonify({'message': 'Full Name is required.'}), 400
-    if not email or '@' not in email:
-        return jsonify({'message': 'A valid institutional Email Address is required.'}), 400
+    ok, cleaned_or_err, code = _validate_user_fields(data, existing_user=user)
+    if not ok:
+        return jsonify({'message': cleaned_or_err}), code
 
-    # Check if email is used by another user
-    existing = User.query.filter(User.email == email, User.id != user_id).first()
-    if existing:
-        return jsonify({'message': f'Email address {email} is already registered to another account.'}), 400
-
-    old_email = user.email
+    old_code = user.user_code
     old_name = user.full_name
-    old_club = user.club_id
+    old_email = user.email
+    old_phone = user.phone
+    old_role = user.role
+    old_club_id = user.club_id
+    old_club_name = user.club.name if user.club else 'None'
 
-    # Update user fields
-    user.full_name = full_name
-    user.email = email
+    user.full_name = cleaned_or_err['full_name']
+    user.user_code = cleaned_or_err['user_code']
+    user.email = cleaned_or_err['email']
+    user.phone = cleaned_or_err['phone']
+    user.role = cleaned_or_err['role']
+    user.club_id = cleaned_or_err['club_id']
+    user.updated_at = datetime.utcnow()
 
-    if user.role == 'CLUB_ADMIN' and club_id is not None:
-        try:
-            c_id = int(club_id)
-            club_exists = Club.query.get(c_id)
-            if club_exists:
-                user.club_id = c_id
-        except (ValueError, TypeError):
-            pass
+    role_changed = (old_role != user.role)
+    club_changed = (old_club_id != user.club_id)
+    identity_changed = (old_email != user.email or old_code != user.user_code)
 
-    log = ActivityLog(
+    if role_changed or club_changed or identity_changed:
+        user.token_version = (user.token_version or 0) + 1
+
+    db.session.add(ActivityLog(
         user_id=current_user.id,
-        action="USER_ACCOUNT_EDITED",
-        details=f"Super Admin updated user account ID #{user.id} ({old_email} -> {user.email}) - Name: {old_name} -> {user.full_name}, Club ID: {old_club} -> {user.club_id}"
-    )
-    db.session.add(log)
-    db.session.commit()
+        action="USER_ACCOUNT_UPDATED",
+        details=(
+            f"Super Admin ({current_user.email}) updated ID #{user.id} [{user.user_code}]: "
+            f"Name '{old_name}' -> '{user.full_name}', Email '{old_email}' -> '{user.email}', "
+            f"User ID '{old_code}' -> '{user.user_code}', Phone '{old_phone}' -> '{user.phone}'."
+        )
+    ))
 
+    if role_changed:
+        db.session.add(ActivityLog(
+            user_id=current_user.id,
+            action="USER_ROLE_CHANGED",
+            details=f"Super Admin ({current_user.email}) changed role for {user.email} (ID #{user.id}): {old_role} -> {user.role}."
+        ))
+
+    if club_changed:
+        new_club_name = cleaned_or_err['club_name'] or 'None'
+        db.session.add(ActivityLog(
+            user_id=current_user.id,
+            action="CLUB_ASSIGNMENT_CHANGED",
+            details=f"Super Admin ({current_user.email}) changed club assignment for {user.email} (ID #{user.id}): {old_club_name} -> {new_club_name}."
+        ))
+
+    db.session.commit()
     return jsonify({'message': 'User account updated successfully.', 'user': user.to_dict()}), 200
 
-# 5. RESET PASSWORD
+
+# 4b. TRANSFER CLUB ADMIN TO ANOTHER CLUB
+@admin_bp.route('/users/<int:user_id>/transfer-club', methods=['POST'])
+@role_required(['SUPER_ADMIN'])
+def transfer_club_admin(user_id):
+    current_user = get_current_user()
+    user = User.query.get(user_id)
+    if not user:
+        return jsonify({'message': 'User account not found'}), 404
+    if user.role != 'CLUB_ADMIN':
+        return jsonify({'message': 'Only Club Admin accounts can be transferred between clubs.'}), 400
+
+    data = request.get_json() or {}
+    new_club = _resolve_club(data.get('new_club_id'), data.get('new_club_code'))
+    if not new_club:
+        return jsonify({'message': 'Target club not found. Select a valid club.'}), 400
+    if user.club_id == new_club.id:
+        return jsonify({'message': f'User is already assigned to {new_club.name}.'}), 400
+
+    old_club_name = user.club.name if user.club else 'Unassigned'
+    user.club_id = new_club.id
+    user.updated_at = datetime.utcnow()
+    user.token_version = (user.token_version or 0) + 1
+
+    db.session.add(ActivityLog(
+        user_id=current_user.id,
+        action="CLUB_ASSIGNMENT_CHANGED",
+        details=(
+            f"Super Admin ({current_user.email}) transferred Club Admin {user.full_name} ({user.email}, ID #{user.id}) "
+            f"from {old_club_name} to {new_club.name} ({new_club.club_code})."
+        )
+    ))
+    db.session.commit()
+    return jsonify({
+        'message': f"Transferred {user.full_name} from {old_club_name} to {new_club.name}.",
+        'user': user.to_dict()
+    }), 200
+
+
+# 4c. ACTIVATE / DEACTIVATE USER ACCOUNT (PRESERVES ALL HISTORICAL DATA)
+@admin_bp.route('/users/<int:user_id>/status', methods=['POST'])
+@role_required(['SUPER_ADMIN'])
+def set_user_account_status(user_id):
+    current_user = get_current_user()
+    user = User.query.get(user_id)
+    if not user:
+        return jsonify({'message': 'User account not found'}), 404
+
+    data = request.get_json() or {}
+    desired_state = str(data.get('account_state', '')).strip().upper()
+    if desired_state not in ('ACTIVE', 'DEACTIVATED'):
+        desired_state = 'DEACTIVATED' if user.is_active else 'ACTIVE'
+
+    if user.id == current_user.id and desired_state == 'DEACTIVATED':
+        return jsonify({'message': 'You cannot deactivate your own active Super Admin account.'}), 400
+
+    is_activating = (desired_state == 'ACTIVE')
+    user.is_active = is_activating
+    user.account_state = desired_state
+    user.updated_at = datetime.utcnow()
+
+    if not is_activating:
+        # Revoke any active JWT sessions immediately
+        user.token_version = (user.token_version or 0) + 1
+
+    action_name = "ACCOUNT_ACTIVATED" if is_activating else "ACCOUNT_DEACTIVATED"
+    db.session.add(ActivityLog(
+        user_id=current_user.id,
+        action=action_name,
+        details=(
+            f"Super Admin ({current_user.email}) set account state for {user.full_name} "
+            f"({user.email}, ID #{user.id}) to {desired_state}."
+        )
+    ))
+    db.session.commit()
+
+    return jsonify({
+        'message': f"Account {user.email} is now {desired_state}.",
+        'user': user.to_dict()
+    }), 200
+
+
+# 5. SECURE PASSWORD RESET BY SUPER ADMIN (FORCE CHANGE ON NEXT LOGIN + SESSION REVOCATION)
 @admin_bp.route('/users/<int:user_id>/reset-password', methods=['POST'])
 @role_required(['SUPER_ADMIN'])
 def reset_password(user_id):
@@ -162,19 +468,337 @@ def reset_password(user_id):
         return jsonify({'message': 'User not found'}), 404
 
     data = request.get_json() or {}
-    new_pass = str(data.get('new_password', '')).strip()
-    if len(new_pass) < 6:
-        return jsonify({'message': 'New password must be at least 6 characters long.'}), 400
+    mode = str(data.get('mode', 'manual')).strip().lower()
+    send_email_flag = bool(data.get('send_email', False))
 
-    user.set_password(new_pass)
-    log = ActivityLog(
+    if mode == 'auto':
+        temp_pass = _generate_temp_password()
+    else:
+        temp_pass = str(data.get('new_password', '')).strip()
+        confirm_pass = str(data.get('confirm_password', temp_pass)).strip()
+        if temp_pass != confirm_pass:
+            return jsonify({'message': 'Temporary password and confirmation do not match.'}), 400
+        ok_pwd, pwd_err = validate_password_strength(temp_pass)
+        if not ok_pwd:
+            return jsonify({'message': pwd_err}), 400
+
+    user.set_password(temp_pass)
+    user.must_change_password = True
+    user.token_version = (user.token_version or 0) + 1
+    user.updated_at = datetime.utcnow()
+
+    db.session.add(ActivityLog(
         user_id=current_user.id if current_user else user.id,
-        action="PASSWORD_RESET_BY_ADMIN",
-        details=f"Super Admin reset password for {user.email} (ID #{user.id})."
-    )
-    db.session.add(log)
+        action="PASSWORD_RESET_INITIATED",
+        details=f"Super Admin ({current_user.email if current_user else 'System'}) initiated secure password reset for {user.email} (ID #{user.id}); active sessions revoked and password change required on next login."
+    ))
     db.session.commit()
-    return jsonify({'message': f"Password for {user.email} reset successfully."}), 200
+
+    email_sent = _send_provisioning_email(user, temp_pass, subject_prefix="Password Reset") if send_email_flag else False
+
+    resp = {
+        'message': f"Password reset initiated for {user.email}. Existing sessions revoked and password change required at next login.",
+        'email_sent': email_sent,
+        'user': user.to_dict()
+    }
+    if mode == 'auto':
+        resp['temporary_password'] = temp_pass
+    return jsonify(resp), 200
+
+
+# 5b. USER ACCOUNT ACTIVITY HISTORY (PERFORMED BY OR TARGETING THIS USER)
+@admin_bp.route('/users/<int:user_id>/activity', methods=['GET'])
+@role_required(['SUPER_ADMIN'])
+def get_user_activity_history(user_id):
+    user = User.query.get(user_id)
+    if not user:
+        return jsonify({'message': 'User account not found'}), 404
+
+    id_token = f"ID #{user.id}"
+    logs = ActivityLog.query.filter(
+        (ActivityLog.user_id == user.id)
+        | (ActivityLog.details.contains(id_token))
+        | (ActivityLog.details.contains(user.email))
+    ).order_by(ActivityLog.timestamp.desc()).limit(100).all()
+
+    return jsonify({
+        'user': user.to_dict(),
+        'logs': [l.to_dict() for l in logs]
+    }), 200
+
+
+# 5c. BULK USER EXCEL IMPORT — TEMPLATE, PREVIEW & CONFIRM
+@admin_bp.route('/users/import-template', methods=['GET'])
+@role_required(['SUPER_ADMIN'])
+def download_user_import_template():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Users Import Template"
+    ws.append(["User ID", "Full Name", "Email", "Phone Number", "Role", "Assigned Club Code"])
+    ws.append(["CLUB-33-ADM", "Dr. P. Murugan", "club33.admin@bhc.edu.in", "9842400133", "CLUB_ADMIN", "CLUB-01"])
+    ws.append(["COORD-05", "Dr. R. Kavitha", "coordinator05@bhc.edu.in", "9842400134", "COORDINATOR", ""])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return send_file(
+        buf,
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        as_attachment=True,
+        download_name='BHC_Users_Import_Template.xlsx'
+    )
+
+
+def _extract_raw_import_rows(file_storage):
+    filename = (file_storage.filename or '').lower()
+    raw_bytes = file_storage.read()
+    rows = []
+
+    if filename.endswith('.csv'):
+        text_stream = io.StringIO(raw_bytes.decode('utf-8-sig', errors='replace'))
+        reader = csv.reader(text_stream)
+        all_rows = [r for r in reader if any(str(c or '').strip() for c in r)]
+    elif filename.endswith('.xlsx') or filename.endswith('.xlsm'):
+        wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True)
+        ws = wb.active
+        all_rows = [
+            [cell if cell is not None else '' for cell in row]
+            for row in ws.iter_rows(values_only=True)
+            if any(str(c or '').strip() for c in row)
+        ]
+    else:
+        return None, "Unsupported file format. Please upload an .xlsx or .csv file."
+
+    if len(all_rows) < 2:
+        return None, "The uploaded file must include a header row and at least one user row."
+
+    headers = [str(h or '').strip().lower() for h in all_rows[0]]
+
+    def find_col(candidates):
+        for cand in candidates:
+            for idx, h in enumerate(headers):
+                if cand in h:
+                    return idx
+        return None
+
+    col_uid = find_col(['user id', 'user_id', 'user_code', 'userid', 'code'])
+    col_name = find_col(['full name', 'name'])
+    col_email = find_col(['email'])
+    col_phone = find_col(['phone', 'mobile', 'contact'])
+    col_role = find_col(['role'])
+    col_club = find_col(['club', 'assigned club'])
+
+    for row_num, row_vals in enumerate(all_rows[1:], start=2):
+        def cell_at(idx):
+            if idx is None or idx >= len(row_vals):
+                return ''
+            val = row_vals[idx]
+            if isinstance(val, float) and val.is_integer():
+                return str(int(val))
+            return str(val or '').strip()
+
+        rows.append({
+            'row_number': row_num,
+            'user_code': cell_at(col_uid).upper(),
+            'full_name': cell_at(col_name),
+            'email': cell_at(col_email).lower(),
+            'phone': cell_at(col_phone),
+            'role': cell_at(col_role).upper().replace(' ', '_'),
+            'club_ref': cell_at(col_club),
+        })
+
+    return rows, None
+
+
+def _validate_import_rows(parsed_rows):
+    existing_emails = {u.email.lower(): u.id for u in User.query.all() if u.email}
+    existing_codes = {u.user_code.lower(): u.id for u in User.query.all() if u.user_code}
+    seen_emails = set()
+    seen_codes = set()
+
+    validated = []
+    valid_count = 0
+    invalid_count = 0
+    duplicate_count = 0
+
+    for item in parsed_rows:
+        errors = []
+        is_duplicate = False
+
+        uid = item['user_code']
+        name = item['full_name']
+        email = item['email']
+        phone = item['phone']
+        role = item['role']
+        club_ref = '' if str(item['club_ref'] or '').strip().upper() in ('', 'N/A', 'NONE', '-') else str(item['club_ref']).strip()
+
+        if not name or len(name) < 2:
+            errors.append("Missing or invalid Full Name")
+        if not uid or not USER_CODE_RE.match(uid):
+            errors.append("Missing or invalid User ID")
+        if not email or not EMAIL_RE.match(email):
+            errors.append("Invalid Email address")
+
+        ok_phone, cleaned_phone = _normalize_phone(phone)
+        if not ok_phone:
+            errors.append(cleaned_phone)
+
+        if role not in ALLOWED_ROLES:
+            errors.append(f"Invalid Role '{role}' (use CLUB_ADMIN, COORDINATOR, or SUPER_ADMIN)")
+
+        resolved_club = None
+        if role == 'CLUB_ADMIN':
+            resolved_club = _resolve_club(None, club_ref)
+            if not resolved_club:
+                errors.append("Missing or invalid Assigned Club for CLUB_ADMIN")
+        elif role in ('COORDINATOR', 'SUPER_ADMIN') and club_ref:
+            errors.append(f"{role} cannot have a club-specific assignment")
+
+        if email:
+            if email in existing_emails:
+                is_duplicate = True
+                errors.append(f"Email '{email}' already exists in database")
+            elif email in seen_emails:
+                is_duplicate = True
+                errors.append(f"Duplicate Email '{email}' in uploaded file")
+            seen_emails.add(email)
+
+        if uid:
+            if uid.lower() in existing_codes:
+                is_duplicate = True
+                errors.append(f"User ID '{uid}' already exists in database")
+            elif uid.lower() in seen_codes:
+                is_duplicate = True
+                errors.append(f"Duplicate User ID '{uid}' in uploaded file")
+            seen_codes.add(uid.lower())
+
+        if errors:
+            if is_duplicate:
+                status = 'DUPLICATE'
+                duplicate_count += 1
+            else:
+                status = 'INVALID'
+                invalid_count += 1
+        else:
+            status = 'VALID'
+            valid_count += 1
+
+        validated.append({
+            'row_number': item['row_number'],
+            'user_code': uid,
+            'full_name': name,
+            'email': email,
+            'phone': cleaned_phone if ok_phone else phone,
+            'role': role,
+            'club_id': resolved_club.id if resolved_club else None,
+            'club_name': resolved_club.name if resolved_club else (club_ref or 'N/A'),
+            'status': status,
+            'errors': errors,
+        })
+
+    return {
+        'summary': {
+            'total_rows': len(parsed_rows),
+            'valid_rows': valid_count,
+            'invalid_rows': invalid_count,
+            'duplicate_rows': duplicate_count,
+        },
+        'rows': validated,
+    }
+
+
+@admin_bp.route('/users/import-preview', methods=['POST'])
+@role_required(['SUPER_ADMIN'])
+def preview_bulk_user_import():
+    if 'file' not in request.files:
+        return jsonify({'message': 'No Excel or CSV file uploaded.'}), 400
+    f = request.files['file']
+    parsed_rows, parse_err = _extract_raw_import_rows(f)
+    if parse_err:
+        return jsonify({'message': parse_err}), 400
+
+    result = _validate_import_rows(parsed_rows)
+    return jsonify(result), 200
+
+
+@admin_bp.route('/users/import-confirm', methods=['POST'])
+@role_required(['SUPER_ADMIN'])
+def confirm_bulk_user_import():
+    current_user = get_current_user()
+    data = request.get_json() or {}
+    candidate_rows = data.get('rows', [])
+    if not isinstance(candidate_rows, list) or len(candidate_rows) == 0:
+        return jsonify({'message': 'No rows supplied for import.'}), 400
+
+    normalized = []
+    for idx, r in enumerate(candidate_rows):
+        raw_cid = r.get('club_id')
+        raw_cname = str(r.get('club_code') or r.get('club_name') or '').strip()
+        if raw_cid not in (None, '', 'None'):
+            club_ref_val = str(raw_cid).strip()
+        elif raw_cname.upper() in ('', 'N/A', 'NONE', '-'):
+            club_ref_val = ''
+        else:
+            club_ref_val = raw_cname
+        normalized.append({
+            'row_number': idx + 1,
+            'user_code': str(r.get('user_code', '')).strip().upper(),
+            'full_name': str(r.get('full_name', '')).strip(),
+            'email': str(r.get('email', '')).strip().lower(),
+            'phone': str(r.get('phone', '')).strip(),
+            'role': str(r.get('role', '')).strip().upper(),
+            'club_ref': club_ref_val,
+        })
+
+    revalidated = _validate_import_rows(normalized)
+    created_accounts = []
+
+    for row in revalidated['rows']:
+        if row['status'] != 'VALID':
+            continue
+        temp_pwd = _generate_temp_password()
+        new_user = User(
+            user_code=row['user_code'],
+            full_name=row['full_name'],
+            email=row['email'],
+            phone=row['phone'],
+            role=row['role'],
+            club_id=row['club_id'],
+            is_active=True,
+            account_state='ACTIVE',
+            must_change_password=True,
+            token_version=0
+        )
+        new_user.set_password(temp_pwd)
+        db.session.add(new_user)
+        db.session.flush()
+        created_accounts.append({
+            'id': new_user.id,
+            'user_code': new_user.user_code,
+            'full_name': new_user.full_name,
+            'email': new_user.email,
+            'role': new_user.role,
+            'club_name': row['club_name'],
+            'temporary_password': temp_pwd
+        })
+
+    if created_accounts:
+        db.session.add(ActivityLog(
+            user_id=current_user.id,
+            action="BULK_USER_IMPORT",
+            details=(
+                f"Super Admin ({current_user.email}) bulk imported {len(created_accounts)} user accounts "
+                f"(temporary passwords generated with mandatory change on first login)."
+            )
+        ))
+    db.session.commit()
+
+    return jsonify({
+        'message': f"Imported {len(created_accounts)} valid user accounts successfully.",
+        'created_count': len(created_accounts),
+        'skipped_count': len(revalidated['rows']) - len(created_accounts),
+        'created_accounts': created_accounts
+    }), 201
 
 # 6. SYSTEM REPORTS (LIVE DATABASE AGGREGATIONS)
 @admin_bp.route('/system-reports', methods=['GET'])

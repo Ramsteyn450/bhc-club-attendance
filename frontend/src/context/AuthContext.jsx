@@ -21,9 +21,8 @@ export const AuthProvider = ({ children }) => {
     setLoading(false);
   }, []);
 
-  const login = async (email, password) => {
-    const res = await api.login(email, password);
-    if (res.token) {
+  const applyAuthSession = (res) => {
+    if (res && res.token) {
       setToken(res.token);
       setUser(res.user);
       setClub(res.club || null);
@@ -38,6 +37,19 @@ export const AuthProvider = ({ children }) => {
     return res;
   };
 
+  const login = async (email, password) => {
+    const res = await api.login(email, password);
+    if (res.requires_password_change) {
+      return res;
+    }
+    return applyAuthSession(res);
+  };
+
+  const completeTemporaryPasswordChange = async (changeToken, newPassword, confirmPassword) => {
+    const res = await api.completeTemporaryPasswordChange(changeToken, newPassword, confirmPassword);
+    return applyAuthSession(res);
+  };
+
   const logout = () => {
     setToken(null);
     setUser(null);
@@ -48,7 +60,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, club, token, login, logout, loading }}>
+    <AuthContext.Provider value={{ user, club, token, login, completeTemporaryPasswordChange, logout, loading }}>
       {children}
     </AuthContext.Provider>
   );

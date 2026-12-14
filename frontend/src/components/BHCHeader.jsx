@@ -127,7 +127,11 @@ export const BHCHeader = ({ title = "Dashboard", onOpenODReport }) => {
     if (!resetModalTarget?.userId) return;
     setResetSubmitting(true);
     try {
-      const res = await api.resetUserPassword(resetModalTarget.userId, newResetPassword.trim());
+      const res = await api.resetUserPassword(resetModalTarget.userId, {
+        mode: 'manual',
+        new_password: newResetPassword.trim(),
+        confirm_password: newResetPassword.trim()
+      });
       if (resetModalTarget.notifId) {
         await handleMarkAsRead(resetModalTarget.notifId);
       }
@@ -375,14 +379,14 @@ export const BHCHeader = ({ title = "Dashboard", onOpenODReport }) => {
             </p>
             <form onSubmit={handleConfirmResetPassword} className="space-y-4 text-xs">
               <div>
-                <label className="block text-slate-300 font-bold mb-1">New Password (min 6 characters) *</label>
+                <label className="block text-slate-300 font-bold mb-1">Temporary Password (min 8 chars, A-Z, a-z, 0-9, symbol) *</label>
                 <input
                   type="text"
                   required
-                  minLength={6}
+                  minLength={8}
                   value={newResetPassword}
                   onChange={(e) => setNewResetPassword(e.target.value)}
-                  placeholder="Enter new temporary password"
+                  placeholder="Enter strong temporary password"
                   className="w-full p-2.5 bg-[#162345] border border-[#23355D] rounded-xl text-white font-mono font-bold"
                 />
               </div>

@@ -66,6 +66,20 @@ export const api = {
     }
   },
 
+  completeTemporaryPasswordChange: async (changeToken, newPassword, confirmPassword) => {
+    const res = await fetch(`${API_BASE_URL}/auth/complete-password-change`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${changeToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ new_password: newPassword, confirm_password: confirmPassword })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to set new password.');
+    return data;
+  },
+
   getMembers: async (clubId) => {
     try {
       const res = await fetch(`${API_BASE_URL}/club/members?club_id=${clubId || 1}`, { headers: getAuthHeaders() });
@@ -303,13 +317,27 @@ export const api = {
     return await res.json();
   },
 
-  getUsers: async (roleFilter) => {
+  getUsers: async (filters = {}) => {
     try {
-      const url = roleFilter ? `${API_BASE_URL}/admin/users?role=${roleFilter}` : `${API_BASE_URL}/admin/users`;
+      const params = new URLSearchParams();
+      if (typeof filters === 'string' && filters) {
+        params.set('role', filters);
+      } else if (filters && typeof filters === 'object') {
+        if (filters.role) params.set('role', filters.role);
+        if (filters.club_id) params.set('club_id', filters.club_id);
+        if (filters.account_state) params.set('account_state', filters.account_state);
+        if (filters.search) params.set('search', filters.search);
+      }
+      const qs = params.toString();
+      const url = qs ? `${API_BASE_URL}/admin/users?${qs}` : `${API_BASE_URL}/admin/users`;
       const res = await fetch(url, { headers: getAuthHeaders() });
-      if (!res.ok) throw new Error('Fetch failed');
-      return await res.json();
-    } catch (e) { return null; }
+      const data = await res.json().catch(() => ([]));
+      if (!res.ok) throw new Error(data.message || 'Failed to load users.');
+      return data;
+    } catch (e) {
+      console.warn('getUsers error:', e);
+      return null;
+    }
   },
 
   createUser: async (userData) => {
@@ -318,7 +346,9 @@ export const api = {
       headers: getAuthHeaders(),
       body: JSON.stringify(userData)
     });
-    return await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to create user account.');
+    return data;
   },
 
   updateUser: async (userId, userData) => {
@@ -327,7 +357,82 @@ export const api = {
       headers: getAuthHeaders(),
       body: JSON.stringify(userData)
     });
-    return await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to update user account.');
+    return data;
+  },
+
+  transferUserClub: async (userId, newClubId) => {
+    const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/transfer-club`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ new_club_id: newClubId })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to transfer club assignment.');
+    return data;
+  },
+
+  setUserAccountStatus: async (userId, accountState) => {
+    const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/status`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ account_state: accountState })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to update account status.');
+    return data;
+  },
+
+  getUserActivityHistory: async (userId) => {
+    const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/activity`, {
+      headers: getAuthHeaders()
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to load account activity history.');
+    return data;
+  },
+
+  downloadUsersImportTemplate: async () => {
+    const res = await fetch(`${API_BASE_URL}/admin/users/import-template`, {
+      headers: getAuthHeaders()
+    });
+    if (!res.ok) throw new Error('Failed to download Excel template.');
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'BHC_Users_Import_Template.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  },
+
+  previewUsersImport: async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const token = localStorage.getItem('bhc_token');
+    const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+    const res = await fetch(`${API_BASE_URL}/admin/users/import-preview`, {
+      method: 'POST',
+      headers,
+      body: formData
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to preview Excel import.');
+    return data;
+  },
+
+  confirmUsersImport: async (rows) => {
+    const res = await fetch(`${API_BASE_URL}/admin/users/import-confirm`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ rows })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'Failed to confirm user import.');
+    return data;
   },
 
   getSystemReports: async () => {
@@ -605,11 +710,14 @@ export const api = {
     }
   },
 
-  resetUserPassword: async (userId, newPassword) => {
+  resetUserPassword: async (userId, payload) => {
+    const body = typeof payload === 'string'
+      ? { mode: 'manual', new_password: payload, confirm_password: payload }
+      : payload;
     const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/reset-password`, {
       method: 'POST',
       headers: getAuthHeaders(),
-      body: JSON.stringify({ new_password: newPassword })
+      body: JSON.stringify(body)
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.message || 'Failed to reset user password.');

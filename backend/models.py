@@ -1,4 +1,5 @@
 from datetime import datetime, date, time, timedelta
+import bcrypt
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 import zoneinfo
@@ -26,34 +27,61 @@ class User(db.Model):
     __tablename__ = 'users'
     
     id = db.Column(db.Integer, primary_key=True)
+    user_code = db.Column(db.String(50), unique=True, nullable=True, index=True)
     full_name = db.Column(db.String(120), nullable=False)
     email = db.Column(db.String(120), unique=True, nullable=False, index=True)
+    phone = db.Column(db.String(25), nullable=True)
     password_hash = db.Column(db.String(256), nullable=False)
     role = db.Column(db.String(30), nullable=False) # 'SUPER_ADMIN', 'CLUB_ADMIN', 'COORDINATOR'
     club_id = db.Column(db.Integer, db.ForeignKey('clubs.id'), nullable=True) # Nullable for Super Admin & Coordinators
     is_active = db.Column(db.Boolean, default=True)
+    account_state = db.Column(db.String(20), nullable=False, default='ACTIVE') # 'ACTIVE' or 'DEACTIVATED'
+    must_change_password = db.Column(db.Boolean, nullable=False, default=False)
+    token_version = db.Column(db.Integer, nullable=False, default=0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    password_changed_at = db.Column(db.DateTime, nullable=True)
+    last_login_at = db.Column(db.DateTime, nullable=True)
 
     # Relationships
     club = db.relationship('Club', backref='club_admins', foreign_keys=[club_id])
     logs = db.relationship('ActivityLog', backref='user', lazy=True)
 
     def set_password(self, password):
-        self.password_hash = generate_password_hash(password)
+        salt = bcrypt.gensalt(rounds=12)
+        self.password_hash = bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
+        self.password_changed_at = datetime.utcnow()
 
     def check_password(self, password):
-        return check_password_hash(self.password_hash, password)
+        if not self.password_hash or not password:
+            return False
+        if self.password_hash.startswith(('$2a$', '$2b$', '$2y$')):
+            return bcrypt.checkpw(password.encode('utf-8'), self.password_hash.encode('utf-8'))
+        # Backward compatibility for pre-existing scrypt/pbkdf2 hashes; transparently upgrades to bcrypt
+        if check_password_hash(self.password_hash, password):
+            self.set_password(password)
+            return True
+        return False
 
     def to_dict(self):
+        state = self.account_state or ('ACTIVE' if self.is_active else 'DEACTIVATED')
         return {
             'id': self.id,
+            'user_code': self.user_code or f"USR-{self.id:03d}",
             'full_name': self.full_name,
             'email': self.email,
+            'phone': self.phone,
             'role': self.role,
             'club_id': self.club_id,
             'club_name': self.club.name if self.club else None,
-            'is_active': self.is_active,
-            'created_at': self.created_at.strftime('%Y-%m-%d %H:%M:%S') if self.created_at else None
+            'club_code': self.club.club_code if self.club else None,
+            'is_active': bool(self.is_active and state == 'ACTIVE'),
+            'account_state': state,
+            'must_change_password': bool(self.must_change_password),
+            'created_at': self.created_at.strftime('%Y-%m-%d %H:%M:%S') if self.created_at else None,
+            'updated_at': self.updated_at.strftime('%Y-%m-%d %H:%M:%S') if self.updated_at else None,
+            'password_changed_at': self.password_changed_at.strftime('%Y-%m-%d %H:%M:%S') if self.password_changed_at else None,
+            'last_login_at': self.last_login_at.strftime('%Y-%m-%d %H:%M:%S') if self.last_login_at else None
         }
 
 class Club(db.Model):

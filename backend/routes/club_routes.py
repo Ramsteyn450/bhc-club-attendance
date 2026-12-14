@@ -24,10 +24,11 @@ club_bp = Blueprint('club', __name__, url_prefix='/api/club')
 def get_members():
     current_user = get_current_user()
 
+    req_club_id = request.args.get('club_id', type=int)
     if current_user.role == 'CLUB_ADMIN':
-        club_id = current_user.club_id
+        club_id = req_club_id if req_club_id is not None else current_user.club_id
     else:
-        club_id = request.args.get('club_id', type=int) or 1
+        club_id = req_club_id or 1
 
     if not club_id:
         return jsonify({'message': 'club_id is required'}), 400
@@ -499,10 +500,14 @@ def upload_banner():
 def get_events():
     current_user = get_current_user()
 
+    req_club_id = request.args.get('club_id', type=int)
     if current_user.role == 'CLUB_ADMIN':
-        club_id = current_user.club_id
+        club_id = req_club_id if req_club_id is not None else current_user.club_id
+        authorized, err_msg = enforce_club_access(club_id)
+        if not authorized:
+            return jsonify({'message': err_msg}), 403
     else:
-        club_id = request.args.get('club_id', type=int)
+        club_id = req_club_id
 
     query = Event.query
     if club_id:

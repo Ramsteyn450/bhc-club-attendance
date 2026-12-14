@@ -4,11 +4,14 @@ import { api } from '../services/api';
 import { Lock, Mail, AlertCircle, KeyRound, CheckCircle2, Loader2 } from 'lucide-react';
 
 export const Login = () => {
-  const { login } = useContext(AuthContext);
+  const { login, completeTemporaryPasswordChange } = useContext(AuthContext);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [forceChangeChallenge, setForceChangeChallenge] = useState(null);
+  const [permPassword, setPermPassword] = useState('');
+  const [permConfirm, setPermConfirm] = useState('');
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotSubmitted, setForgotSubmitted] = useState(false);
@@ -25,9 +28,36 @@ export const Login = () => {
     setErrorMsg('');
     setLoading(true);
     try {
-      await login(email.trim(), password);
+      const res = await login(email.trim(), password);
+      if (res && res.requires_password_change && res.change_token) {
+        setForceChangeChallenge({
+          changeToken: res.change_token,
+          user: res.user,
+          message: res.message
+        });
+        setPermPassword('');
+        setPermConfirm('');
+      }
     } catch (err) {
       setErrorMsg(err.message || 'Invalid credentials. Please check registered email and password.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCompleteForcePasswordChange = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    if (permPassword !== permConfirm) {
+      setErrorMsg('New password and confirmation password do not match.');
+      return;
+    }
+    setLoading(true);
+    try {
+      await completeTemporaryPasswordChange(forceChangeChallenge.changeToken, permPassword, permConfirm);
+      setForceChangeChallenge(null);
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to update permanent password.');
     } finally {
       setLoading(false);
     }
@@ -90,7 +120,7 @@ export const Login = () => {
           </p>
         </div>
 
-        {/* Login Form Body (Pure Email/User ID + Password Login) */}
+        {/* Login Form Body (Pure Email/User ID + Password Login or Mandatory Temp Password Reset) */}
         <div className="bg-[#162345] py-8 px-6 shadow-2xl rounded-b-2xl border-x border-b border-[#23355D]">
           {errorMsg && (
             <div className="mb-4 p-3.5 bg-rose-950/70 border border-rose-700 text-rose-200 rounded-xl text-xs font-semibold flex items-center gap-2 shadow">
@@ -99,6 +129,63 @@ export const Login = () => {
             </div>
           )}
 
+          {forceChangeChallenge ? (
+            <form className="space-y-4" onSubmit={handleCompleteForcePasswordChange}>
+              <div className="p-3 bg-amber-950/50 border border-amber-700/70 rounded-xl text-xs text-amber-200 space-y-1">
+                <p className="font-bold flex items-center gap-1.5">
+                  <KeyRound size={14} className="text-amber-300" /> Temporary Password Change Required
+                </p>
+                <p className="text-[11px] text-slate-300">
+                  Signed in as <strong>{forceChangeChallenge.user?.full_name}</strong> ({forceChangeChallenge.user?.email}). Set a strong permanent password to continue.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-1 uppercase tracking-wider">
+                  New Permanent Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={permPassword}
+                  onChange={(e) => setPermPassword(e.target.value)}
+                  placeholder="Min 8 chars (A-Z, a-z, 0-9, symbol)"
+                  className="w-full px-3 py-2.5 bg-[#0D162B] border border-[#23355D] rounded-xl text-white placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-[#7C3AED]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-1 uppercase tracking-wider">
+                  Confirm New Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={permConfirm}
+                  onChange={(e) => setPermConfirm(e.target.value)}
+                  placeholder="Re-enter permanent password"
+                  className="w-full px-3 py-2.5 bg-[#0D162B] border border-[#23355D] rounded-xl text-white placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-[#7C3AED]"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => { setForceChangeChallenge(null); setErrorMsg(''); setPassword(''); }}
+                  className="px-4 py-2.5 bg-[#0D162B] hover:bg-[#1E293B] text-slate-300 text-xs font-bold rounded-xl border border-[#23355D] cursor-pointer"
+                >
+                  Back
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="flex-1 py-2.5 px-4 bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-lg border border-purple-400 flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
+                >
+                  {loading ? <><Loader2 size={15} className="animate-spin" /> Updating...</> : 'Update Password & Continue'}
+                </button>
+              </div>
+            </form>
+          ) : (
           <form className="space-y-5" onSubmit={handleSubmit}>
             <div>
               <label className="block text-xs font-bold text-slate-300 mb-1 uppercase tracking-wider">
@@ -171,6 +258,7 @@ export const Login = () => {
               )}
             </button>
           </form>
+          )}
         </div>
       </div>
 

@@ -3,12 +3,11 @@ import re
 import secrets
 from datetime import datetime, timedelta
 from flask import Blueprint, request, jsonify
-from flask_jwt_extended import create_access_token
+from flask_jwt_extended import create_access_token, get_jwt, get_jwt_identity, verify_jwt_in_request
 from sqlalchemy import func
 from models import db, User, Club, ActivityLog, Notification, PasswordResetOTP
-from utils.auth import get_current_user
+from utils.auth import get_current_user, validate_password_strength
 from utils.mailer import is_email_provider_configured, send_email
-from utils.auth import get_current_user
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/api/auth')
 
@@ -28,133 +27,70 @@ def login():
     if not raw_identifier or not password:
         return jsonify({'message': 'Email/User ID and password are required'}), 400
 
-    # 1. Normalize identifier (e.g. 'coordinator01' -> 'coordinator01@bhc.edu.in')
-    if '@' not in raw_identifier:
-        email = f"{raw_identifier}@bhc.edu.in"
-    else:
-        email = raw_identifier
-
-    # 2. Case-insensitive user lookup
+    # Ensure database schema and seed exist only if database is completely empty
     try:
-        user = User.query.filter(func.lower(User.email) == email).first()
+        if User.query.count() == 0:
+            from database import init_db
+            from flask import current_app
+            init_db(current_app)
     except Exception as e:
         print("[DATABASE LOOKUP ERROR, RE-INITIALIZING]:", e)
         db.create_all()
-        user = None
 
-    # 3. Dynamic Self-Healing Account Provisioning
+    # Lookup by exact email OR User ID (user_code) OR short @bhc.edu.in identifier
+    user = User.query.filter(func.lower(User.email) == raw_identifier).first()
     if not user:
-        try:
-            db.create_all()
-            if email == 'rr4325812@gmail.com':
-                legacy_super = User.query.filter_by(role="SUPER_ADMIN").first()
-                if legacy_super:
-                    legacy_super.email = "rr4325812@gmail.com"
-                    legacy_super.set_password("Eren3#tdf")
-                    db.session.commit()
-                    user = legacy_super
-                else:
-                    user = User(
-                        full_name="Dr. S. Albert (Super Admin)",
-                        email="rr4325812@gmail.com",
-                        role="SUPER_ADMIN",
-                        club_id=None,
-                        is_active=True
-                    )
-                    user.set_password("Eren3#tdf")
-                    db.session.add(user)
-                    db.session.commit()
-            elif 'coordinator' in email:
-                match = re.search(r'coordinator(\d+)', email)
-                c_num = match.group(1) if match else "01"
-                coord_pass = COORD_PASSWORDS.get(c_num, f"Coord{c_num}@Bhc2026")
-                user = User(
-                    full_name=f"Institutional Coordinator {c_num}",
-                    email=f"coordinator{c_num}@bhc.edu.in",
-                    role="COORDINATOR",
-                    club_id=None,
-                    is_active=True
-                )
-                user.set_password(coord_pass)
-                db.session.add(user)
-                db.session.commit()
-            elif 'club' in email and 'admin' in email:
-                match = re.search(r'club(\d+)\.admin', email)
-                c_id = int(match.group(1)) if match else 1
-                club = Club.query.get(c_id)
-                if not club:
-                    club = Club(
-                        id=c_id,
-                        club_code=f"CLUB-{c_id:02d}",
-                        name=f"Club {c_id:02d}",
-                        category="Extension Activities",
-                        description=f"Official extension club {c_id:02d}."
-                    )
-                    db.session.add(club)
-                    db.session.flush()
-
-                club_pass = f"Club{c_id:02d}@Bhc2026"
-                user = User(
-                    full_name=f"Staff In-Charge (Club {c_id:02d})",
-                    email=f"club{c_id:02d}.admin@bhc.edu.in",
-                    role="CLUB_ADMIN",
-                    club_id=c_id,
-                    is_active=True
-                )
-                user.set_password(club_pass)
-                db.session.add(user)
-                db.session.commit()
-            else:
-                from database import seed_data
-                seed_data()
-                user = User.query.filter(func.lower(User.email) == email).first()
-        except Exception as seed_err:
-            db.session.rollback()
-            print("[ACCOUNT PROVISIONING NOTE]:", seed_err)
-            user = User.query.filter(func.lower(User.email) == email).first()
+        user = User.query.filter(func.lower(User.user_code) == raw_identifier).first()
+    if not user and '@' not in raw_identifier:
+        user = User.query.filter(func.lower(User.email) == f"{raw_identifier}@bhc.edu.in").first()
 
     if not user:
         return jsonify({'message': 'Invalid credentials. User not found.'}), 401
 
-    # 4. Resilient Password Verification
+    if not user.is_active or (user.account_state or 'ACTIVE') != 'ACTIVE':
+        return jsonify({'message': 'Your account is deactivated. Please contact your Super Admin.'}), 403
+
+    # Verify password hash strictly via bcrypt/werkzeug check (never bypass reset passwords)
     valid_password = False
+    was_legacy_hash = not (user.password_hash or '').startswith(('$2a$', '$2b$', '$2y$'))
     try:
         if user.check_password(password):
             valid_password = True
+            if was_legacy_hash:
+                db.session.commit()
     except Exception:
         valid_password = False
 
-    # Check against distinct role passwords and universal fallbacks
     if not valid_password:
-        if user.role == 'COORDINATOR':
-            match = re.search(r'coordinator(\d+)', user.email)
-            c_num = match.group(1) if match else "01"
-            expected_pass = COORD_PASSWORDS.get(c_num, f"Coord{c_num}@Bhc2026")
-            if password in [expected_pass, 'Coord@Bhc2026', f"Coord{c_num}@Bhc2026", 'Coord@123']:
-                valid_password = True
-        elif user.role == 'CLUB_ADMIN':
-            c_id = user.club_id or 1
-            expected_club_pass = f"Club{c_id:02d}@Bhc2026"
-            if password in [expected_club_pass, 'ClubAdmin@2026', f"Club{c_id}@Bhc2026", 'ClubAdmin@123']:
-                valid_password = True
+        return jsonify({'message': 'Invalid credentials. Please check your registered email/User ID and password.'}), 401
 
-        if valid_password:
-            try:
-                user.set_password(password)
-                db.session.commit()
-            except Exception:
-                pass
+    # Force password change on next login if temporary password is active
+    if user.must_change_password:
+        change_token = create_access_token(
+            identity=str(user.id),
+            expires_delta=timedelta(minutes=15),
+            additional_claims={'tv': user.token_version or 0, 'pwd_change_only': True}
+        )
+        return jsonify({
+            'requires_password_change': True,
+            'change_token': change_token,
+            'message': 'Temporary password verified. You must set a new permanent password before continuing.',
+            'user': {
+                'id': user.id,
+                'user_code': user.user_code,
+                'email': user.email,
+                'full_name': user.full_name,
+                'role': user.role
+            }
+        }), 200
 
-    if not valid_password:
-        return jsonify({'message': 'Invalid credentials. Please check your registered email and password.'}), 401
+    # Update last_login_at and issue full session token with token_version claim
+    user.last_login_at = datetime.utcnow()
+    access_token = create_access_token(
+        identity=str(user.id),
+        additional_claims={'tv': user.token_version or 0}
+    )
 
-    if not user.is_active:
-        return jsonify({'message': 'Your account is deactivated. Please contact your Super Admin.'}), 403
-
-    # 5. Issue JWT token
-    access_token = create_access_token(identity=str(user.id))
-
-    # Retrieve club details if user is a CLUB_ADMIN
     club_info = None
     if user.role == 'CLUB_ADMIN' and user.club_id:
         club = Club.query.get(user.club_id)
@@ -165,7 +101,7 @@ def login():
         log = ActivityLog(
             user_id=user.id,
             action="USER_LOGIN",
-            details=f"User {user.email} logged in successfully with role {user.role}"
+            details=f"User {user.email} ({user.user_code or f'ID #{user.id}'}) logged in successfully with role {user.role}."
         )
         db.session.add(log)
         db.session.commit()
@@ -173,6 +109,67 @@ def login():
         db.session.rollback()
 
     return jsonify({
+        'token': access_token,
+        'user': user.to_dict(),
+        'club': club_info
+    }), 200
+
+
+@auth_bp.route('/complete-password-change', methods=['POST'])
+def complete_password_change():
+    verify_jwt_in_request()
+    claims = get_jwt() or {}
+    if not claims.get('pwd_change_only'):
+        return jsonify({'message': 'Invalid password change session token.'}), 403
+
+    user_id = int(get_jwt_identity())
+    user = User.query.get(user_id)
+    if not user or not user.is_active or (user.account_state or 'ACTIVE') != 'ACTIVE':
+        return jsonify({'message': 'Account inactive or unauthorized.'}), 403
+
+    if int(claims.get('tv', 0)) != int(user.token_version or 0):
+        return jsonify({'message': 'Password change session has expired or been revoked.'}), 401
+
+    data = request.get_json() or {}
+    new_password = str(data.get('new_password', '')).strip()
+    confirm_password = str(data.get('confirm_password', '')).strip()
+
+    if new_password != confirm_password:
+        return jsonify({'message': 'New password and confirmation password do not match.'}), 400
+
+    ok_strength, strength_err = validate_password_strength(new_password)
+    if not ok_strength:
+        return jsonify({'message': strength_err}), 400
+
+    if user.check_password(new_password):
+        return jsonify({'message': 'New password must be different from your temporary password.'}), 400
+
+    user.set_password(new_password)
+    user.must_change_password = False
+    user.token_version = (user.token_version or 0) + 1
+    user.last_login_at = datetime.utcnow()
+
+    log = ActivityLog(
+        user_id=user.id,
+        action="PASSWORD_CHANGED_BY_USER",
+        details=f"User {user.email} ({user.user_code or f'ID #{user.id}'}) completed mandatory temporary password change."
+    )
+    db.session.add(log)
+    db.session.commit()
+
+    access_token = create_access_token(
+        identity=str(user.id),
+        additional_claims={'tv': user.token_version}
+    )
+
+    club_info = None
+    if user.role == 'CLUB_ADMIN' and user.club_id:
+        club = Club.query.get(user.club_id)
+        if club:
+            club_info = club.to_dict()
+
+    return jsonify({
+        'message': 'Password updated successfully. Signing you in.',
         'token': access_token,
         'user': user.to_dict(),
         'club': club_info
@@ -311,11 +308,12 @@ def reset_password_with_otp():
 
     if not raw_identifier or not otp or not new_password:
         return jsonify({'message': 'Email, OTP code, and new password are required.'}), 400
-    if len(new_password) < 6:
-        return jsonify({'message': 'New password must be at least 6 characters long.'}), 400
+    ok_strength, strength_err = validate_password_strength(new_password)
+    if not ok_strength:
+        return jsonify({'message': strength_err}), 400
 
     email = raw_identifier if '@' in raw_identifier else f"{raw_identifier}@bhc.edu.in"
-    user = User.query.filter(func.lower(User.email) == email).first()
+    user = User.query.filter((func.lower(User.email) == email) | (func.lower(User.user_code) == raw_identifier)).first()
     if not user:
         return jsonify({'message': 'Account not found.'}), 404
 
@@ -331,6 +329,8 @@ def reset_password_with_otp():
 
     otp_record.is_used = True
     user.set_password(new_password)
+    user.must_change_password = False
+    user.token_version = (user.token_version or 0) + 1
 
     log = ActivityLog(
         user_id=user.id,

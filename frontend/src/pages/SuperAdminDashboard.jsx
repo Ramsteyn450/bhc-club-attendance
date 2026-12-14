@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
 import { AnalyticsView } from '../components/AnalyticsView';
 import { ClubDetailsModal } from '../components/ClubDetailsModal';
+import { UserManagementPanel } from '../components/UserManagementPanel';
 import { useToast } from '../context/ToastContext';
 import { 
   BarChart3, Layers, Users, Award, FileText, Shield, Plus, Search, CheckCircle, RefreshCw, Calendar, MapPin, Clock, Edit, XCircle, Info, Database, Server, Check, Save, AlertCircle, X, ExternalLink, Filter
@@ -259,54 +260,12 @@ export const SuperAdminDashboard = ({ activeTab = 'dashboard' }) => {
           </div>
         </div>
       ) : subTab === 'users' ? (
-        /* USERS & ADMINS MODULE (READ-ONLY USER DETAILS ROSTER) */
-        <div className="bg-[#111C35] rounded-2xl shadow-xl border border-[#23355D] p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-[#23355D] pb-4">
-            <div>
-              <h3 className="font-serif font-bold text-white text-base">User Accounts & Administrators Roster ({users.length} Accounts)</h3>
-              <p className="text-xs text-slate-400">Read-only institutional directory of all 32 Club Admins, 4 Coordinators, and 1 Super Admin accounts.</p>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left border-collapse">
-              <thead className="bg-[#162345] text-slate-200 font-bold border-b border-[#23355D]">
-                <tr>
-                  <th className="p-3 w-16">User ID</th>
-                  <th className="p-3">Full Name</th>
-                  <th className="p-3">Email Address</th>
-                  <th className="p-3">Role</th>
-                  <th className="p-3">Club / Assignment</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#23355D]">
-                {users.map((u) => {
-                  const assignmentText = u.role === 'CLUB_ADMIN' 
-                    ? (u.club_name || `Club ${u.club_id < 10 ? '0' + u.club_id : u.club_id || '01'}`)
-                    : u.role === 'COORDINATOR' 
-                    ? '32 Extension Clubs Supervision' 
-                    : 'System-wide Administration';
-
-                  return (
-                    <tr key={u.id} className="hover:bg-[#162345] transition-colors">
-                      <td className="p-3 font-mono text-slate-400 font-bold">#{u.id}</td>
-                      <td className="p-3 font-bold text-white">{u.full_name}</td>
-                      <td className="p-3 font-mono text-cyan-300">{u.email}</td>
-                      <td className="p-3">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#0D162B] text-purple-300 border border-[#23355D]">
-                          {u.role}
-                        </span>
-                      </td>
-                      <td className="p-3 font-medium text-slate-300">
-                        {assignmentText}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        /* USERS & ADMINS MODULE */
+        <UserManagementPanel
+          users={users}
+          clubs={clubs}
+          onRefresh={loadAllAdminData}
+        />
       ) : subTab === 'reports' ? (
         /* REAL FUNCTIONAL SYSTEM REPORTS MODULE (REQUIREMENT 8-13) */
         <div className="space-y-6">
@@ -680,7 +639,14 @@ export const SuperAdminDashboard = ({ activeTab = 'dashboard' }) => {
 
             <select value={auditActionFilter} onChange={(e) => setAuditActionFilter(e.target.value)} className="bg-[#0D162B] text-slate-200 border border-[#23355D] px-3 py-1.5 rounded-xl text-xs font-semibold">
               <option value="">All Audit Actions</option>
-              <option value="USER_ACCOUNT_EDITED">USER_ACCOUNT_EDITED</option>
+              <option value="USER_ACCOUNT_CREATED">USER_ACCOUNT_CREATED</option>
+              <option value="USER_ACCOUNT_UPDATED">USER_ACCOUNT_UPDATED</option>
+              <option value="USER_ROLE_CHANGED">USER_ROLE_CHANGED</option>
+              <option value="CLUB_ASSIGNMENT_CHANGED">CLUB_ASSIGNMENT_CHANGED</option>
+              <option value="ACCOUNT_ACTIVATED">ACCOUNT_ACTIVATED</option>
+              <option value="ACCOUNT_DEACTIVATED">ACCOUNT_DEACTIVATED</option>
+              <option value="PASSWORD_RESET_INITIATED">PASSWORD_RESET_INITIATED</option>
+              <option value="BULK_USER_IMPORT">BULK_USER_IMPORT</option>
               <option value="CREATE_PROGRAM">CREATE_PROGRAM</option>
               <option value="SUBMIT_ATTENDANCE">SUBMIT_ATTENDANCE</option>
               <option value="ADD_STUDENT_MEMBER">ADD_STUDENT_MEMBER</option>
