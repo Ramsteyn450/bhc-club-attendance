@@ -46,7 +46,6 @@ export const ClubAdminDashboard = ({ activeTab = 'attendance' }) => {
   const [windowInfo, setWindowInfo] = useState(null);
   const [effectiveStatus, setEffectiveStatus] = useState('DRAFT');
   const [canMarkAttendance, setCanMarkAttendance] = useState(true);
-  const [pendingCorrections, setPendingCorrections] = useState([]);
 
   // Synchronize activeTab prop to subTab state with normalization
   useEffect(() => {
@@ -85,11 +84,6 @@ export const ClubAdminDashboard = ({ activeTab = 'attendance' }) => {
         }
         if (data.can_mark_attendance !== undefined) {
           setCanMarkAttendance(data.can_mark_attendance);
-        }
-        if (Array.isArray(data.pending_corrections)) {
-          setPendingCorrections(data.pending_corrections);
-        } else {
-          setPendingCorrections([]);
         }
       }
 
@@ -422,7 +416,6 @@ export const ClubAdminDashboard = ({ activeTab = 'attendance' }) => {
           windowInfo={windowInfo}
           effectiveStatus={effectiveStatus}
           canMarkAttendance={canMarkAttendance}
-          pendingCorrections={pendingCorrections}
           onRefreshAttendance={() => loadEventAttendance(selectedEvent, members)}
         />
       )}

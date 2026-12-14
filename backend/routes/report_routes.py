@@ -2,7 +2,7 @@ import io
 import re
 from datetime import datetime, date
 from flask import Blueprint, request, jsonify, send_file
-from models import db, Event, Student, AttendanceSession, AttendanceRecord, AttendanceCorrection, Club, User, DispatchRecord, ActivityLog, Notification
+from models import db, Event, Student, AttendanceSession, AttendanceRecord, Club, User, DispatchRecord, ActivityLog, Notification
 from utils.auth import role_required, enforce_club_access, get_current_user
 from utils.pdf_generator import generate_attendance_sheet_pdf, generate_official_od_pdf, generate_analytics_pdf
 import openpyxl
@@ -587,84 +587,7 @@ def coordinator_analytics():
 
     return jsonify({'clubs_analytics': analytics}), 200
 
-# 8. CORRECTION REQUESTS WORKFLOW (DATABASE PERSISTED & AUDIT LOGGED)
-@report_bp.route('/correction-requests', methods=['GET'])
-@role_required(['SUPER_ADMIN', 'COORDINATOR'])
-def get_correction_requests():
-    db_corrections = AttendanceCorrection.query.order_by(AttendanceCorrection.requested_at.desc()).all()
-    return jsonify([c.to_dict() for c in db_corrections]), 200
-
-@report_bp.route('/correction-requests/<int:req_id>/action', methods=['POST'])
-@role_required(['SUPER_ADMIN', 'COORDINATOR'])
-def handle_correction_action(req_id):
-    current_user = get_current_user()
-    data = request.get_json() or {}
-    action = data.get('action', 'APPROVE').upper()
-    rejection_reason = data.get('rejection_reason', '').strip()
-    decision_status = 'APPROVED' if action == 'APPROVE' else 'REJECTED'
-
-    correction = AttendanceCorrection.query.get(req_id)
-    if not correction:
-        return jsonify({'message': 'Correction request not found'}), 404
-
-    correction.review_status = decision_status
-    correction.reviewed_by_user_id = current_user.id if current_user else 1
-    correction.reviewed_at = datetime.utcnow()
-
-    event = correction.record.session.event if correction.record and correction.record.session else None
-    student = correction.record.student if correction.record else None
-    student_name = student.student_name if student else 'Student'
-    roll_no = student.roll_number if student else ''
-    event_title = event.title if event else 'Program'
-    club_id = event.club_id if event else None
-
-    if action == 'APPROVE' and correction.record:
-        correction.record.status = correction.requested_status
-        correction.record.marked_at = datetime.utcnow()
-
-    # Send in-app notification to the Club Admin who submitted or belongs to the club
-    recipient_id = correction.requested_by_user_id
-    if not recipient_id and club_id:
-        club_admin = User.query.filter_by(club_id=club_id, role='CLUB_ADMIN', is_active=True).first()
-        if club_admin:
-            recipient_id = club_admin.id
-
-    if recipient_id:
-        notif_type = 'CORRECTION_APPROVED' if action == 'APPROVE' else 'CORRECTION_REJECTED'
-        notif_title = f"Attendance Correction {decision_status.title()}"
-        if action == 'APPROVE':
-            msg = f"Attendance correction for {student_name} ({roll_no}) in '{event_title}' was APPROVED by Coordinator."
-        else:
-            reason_text = f" Reason: {rejection_reason}" if rejection_reason else ""
-            msg = f"Attendance correction for {student_name} ({roll_no}) in '{event_title}' was REJECTED by Coordinator.{reason_text}"
-
-        notif = Notification(
-            recipient_user_id=recipient_id,
-            type=notif_type,
-            title=notif_title,
-            message=msg,
-            club_id=club_id,
-            program_id=event.id if event else None,
-            student_id=student.id if student else None,
-            correction_request_id=correction.id,
-            is_read=False
-        )
-        db.session.add(notif)
-
-    log = ActivityLog(
-        user_id=current_user.id if current_user else 1,
-        action=f"CORRECTION_REQUEST_{decision_status}",
-        details=f"Coordinator reviewed correction request #{req_id} for student {student_name} ({roll_no}) -> {decision_status}. {('Reason: ' + rejection_reason) if rejection_reason else ''}"
-    )
-    db.session.add(log)
-    db.session.commit()
-
-    return jsonify({
-        'message': f'Correction request #{req_id} has been {decision_status}. Attendance record updated, Club Admin notified, and audit log created.',
-        'correction': correction.to_dict()
-    }), 200
-
-# 9. REAL DATABASE ANALYTICS METADATA (DEPARTMENT & MONTHLY AGGREGATIONS)
+# 8. REAL DATABASE ANALYTICS METADATA (DEPARTMENT & MONTHLY AGGREGATIONS)
 @report_bp.route('/analytics-meta', methods=['GET'])
 @role_required(['SUPER_ADMIN', 'CLUB_ADMIN', 'COORDINATOR'])
 def get_analytics_meta():

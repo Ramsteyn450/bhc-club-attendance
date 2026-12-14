@@ -12,14 +12,9 @@ export const AttendanceSheet = ({
   onStatusChange,
   isEditable = true,
   onSave,
-  onSubmitSession,
-  onRequestCorrection
+  onSubmitSession
 }) => {
   const [docMode, setDocMode] = useState('attendance_sheet'); // 'attendance_sheet' or 'official_od'
-  const [showCorrectionModal, setShowCorrectionModal] = useState(false);
-  const [selectedRecord, setSelectedRecord] = useState(null);
-  const [requestedStatus, setRequestedStatus] = useState('PRESENT');
-  const [reason, setReason] = useState('');
   const [msg, setMsg] = useState('');
 
   const presentCount = attendanceRecords.filter(r => r.status === 'PRESENT').length;
@@ -46,16 +41,6 @@ export const AttendanceSheet = ({
   const handleDownloadExcel = async () => {
     if (event?.id) {
       await api.downloadEventExcel(event.id);
-    }
-  };
-
-  const handleCorrectionSubmit = (e) => {
-    e.preventDefault();
-    if (onRequestCorrection && selectedRecord) {
-      onRequestCorrection(selectedRecord.id, requestedStatus, reason);
-      setMsg('Correction request submitted for Coordinator review.');
-      setShowCorrectionModal(false);
-      setReason('');
     }
   };
 
@@ -245,16 +230,6 @@ export const AttendanceSheet = ({
                         }`}>
                           {r.status}
                         </span>
-                        
-                        {sessionState !== 'DRAFT' && (
-                          <button
-                            type="button"
-                            onClick={() => { setSelectedRecord(r); setRequestedStatus(r.status === 'PRESENT' ? 'ABSENT' : 'PRESENT'); setShowCorrectionModal(true); }}
-                            className="no-print text-[10px] text-purple-700 underline font-semibold hover:text-purple-900"
-                          >
-                            Correct
-                          </button>
-                        )}
                       </div>
                     )}
                   </td>
@@ -299,53 +274,6 @@ export const AttendanceSheet = ({
           </div>
         </div>
       </div>
-      )}
-
-      {/* Attendance Correction Modal */}
-      {showCorrectionModal && selectedRecord && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#111C35] max-w-md w-full rounded-2xl p-6 shadow-2xl border-2 border-[#7C3AED]">
-            <h3 className="font-serif font-bold text-base text-white mb-3 border-b border-[#23355D] pb-2 flex items-center gap-2">
-              <AlertCircle size={18} className="text-amber-400" /> Attendance Correction Request
-            </h3>
-            <form onSubmit={handleCorrectionSubmit} className="space-y-4 text-xs">
-              <div>
-                <p className="text-slate-300">Student Name: <strong className="text-white">{selectedRecord.student_name}</strong></p>
-                <p className="text-slate-300">Roll Number: <strong className="font-mono text-amber-300">{selectedRecord.roll_number}</strong></p>
-                <p className="text-slate-300">Current Status: <strong className="text-rose-400">{selectedRecord.status}</strong></p>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-300 mb-1">Requested Correction Status</label>
-                <select
-                  value={requestedStatus}
-                  onChange={(e) => setRequestedStatus(e.target.value)}
-                  className="w-full p-2.5 bg-[#0D162B] border border-[#23355D] rounded-xl text-white font-bold"
-                >
-                  <option value="PRESENT">PRESENT</option>
-                  <option value="ABSENT">ABSENT</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-300 mb-1">Reason for Correction (Required)</label>
-                <textarea
-                  rows={3}
-                  required
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Reason for correction request..."
-                  className="w-full p-2.5 bg-[#0D162B] border border-[#23355D] rounded-xl text-white"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowCorrectionModal(false)} className="px-3 py-1.5 text-slate-400">Cancel</button>
-                <button type="submit" className="px-4 py-1.5 bg-[#7C3AED] text-white font-bold rounded-xl shadow">Submit for Review</button>
-              </div>
-            </form>
-          </div>
-        </div>
       )}
     </div>
   );

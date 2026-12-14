@@ -25,8 +25,7 @@ export const BHCSidebar = ({ activeTab, onTabChange, setActiveTab }) => {
   const coordinatorNavItems = [
     { id: 'dashboard', label: '32 Clubs Overview', icon: Layers },
     { id: 'od_reports', label: 'Received OD Reports', icon: FileText },
-    { id: 'analytics', label: 'Institutional Analytics', icon: BarChart3 },
-    { id: 'corrections', label: 'Correction Requests', icon: Activity }
+    { id: 'analytics', label: 'Institutional Analytics', icon: BarChart3 }
   ];
 
   // SUPER ADMIN = SYSTEM ADMINISTRATION ONLY (NO PROGRAM CREATION)

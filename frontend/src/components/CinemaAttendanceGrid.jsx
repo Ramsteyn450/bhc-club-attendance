@@ -20,7 +20,6 @@ export const CinemaAttendanceGrid = ({
   windowInfo = null,
   effectiveStatus = 'DRAFT',
   canMarkAttendance = true,
-  pendingCorrections = [],
   onRefreshAttendance
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -30,14 +29,6 @@ export const CinemaAttendanceGrid = ({
   // Modals inside Attendance Page
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
-  const [showCorrectionModal, setShowCorrectionModal] = useState(false);
-
-  // Correction Form State
-  const [correctionStudentId, setCorrectionStudentId] = useState('');
-  const [correctionRequestedStatus, setCorrectionRequestedStatus] = useState('PRESENT');
-  const [correctionReason, setCorrectionReason] = useState('');
-  const [correctionSubmitting, setCorrectionSubmitting] = useState(false);
-  const [correctionFeedback, setCorrectionFeedback] = useState(null);
 
   // Banner photo upload state
   const [bannerFile, setBannerFile] = useState(null);
@@ -119,12 +110,6 @@ export const CinemaAttendanceGrid = ({
 
   // CRITICAL RULE: Session submission state
   const isSessionSubmitted = sessionState === 'SUBMITTED' || effectiveStatus === 'SUBMITTED';
-
-  // Only students with submitted attendance (PRESENT or ABSENT)
-  const submittedMembers = members.filter(m => {
-    const rec = attendanceRecords.find(r => r.student_id === m.id);
-    return rec && (rec.status === 'PRESENT' || rec.status === 'ABSENT');
-  });
 
   const handleBannerChange = (e) => {
     const file = e.target.files[0];
@@ -219,58 +204,6 @@ export const CinemaAttendanceGrid = ({
     await onEditProgram(selectedEvent.id, { ...editProg, banner_url });
     setShowEditModal(false);
     handleClearBanner();
-  };
-
-  const handleOpenCorrection = (studentId = null) => {
-    if (!isSessionSubmitted) return;
-
-    if (submittedMembers.length === 0) {
-      alert("No submitted student attendance records found for correction. Only submitted PRESENT or ABSENT records can be corrected.");
-      return;
-    }
-
-    const targetStudent = studentId && submittedMembers.some(m => m.id === studentId)
-      ? submittedMembers.find(m => m.id === studentId)
-      : submittedMembers[0];
-
-    const initialId = targetStudent ? targetStudent.id : '';
-    setCorrectionStudentId(initialId);
-    const rec = attendanceRecords.find(r => r.student_id === initialId);
-    setCorrectionRequestedStatus(rec?.status === 'PRESENT' ? 'ABSENT' : 'PRESENT');
-    setCorrectionReason('');
-    setCorrectionFeedback(null);
-    setShowCorrectionModal(true);
-  };
-
-  const handleCorrectionSubmit = async (e) => {
-    e.preventDefault();
-    if (!correctionStudentId || !correctionReason.trim()) return;
-
-    setCorrectionSubmitting(true);
-    setCorrectionFeedback(null);
-    try {
-      const res = await api.submitCorrectionRequest({
-        event_id: selectedEvent.id,
-        student_id: parseInt(correctionStudentId),
-        requested_status: correctionRequestedStatus,
-        reason: correctionReason.trim()
-      });
-
-      if (res.code === 'CORRECTION_NOT_ALLOWED' || res.code === 'CORRECTION_ALREADY_PENDING' || res.error || (res.message && res.message.includes('already pending'))) {
-        setCorrectionFeedback({ type: 'error', text: res.message || 'A correction request is already pending or not allowed.' });
-      } else {
-        setCorrectionFeedback({ type: 'success', text: res.message || 'Correction request submitted to Coordinator successfully!' });
-        if (onRefreshAttendance) onRefreshAttendance();
-        setTimeout(() => {
-          setShowCorrectionModal(false);
-          setCorrectionFeedback(null);
-        }, 1800);
-      }
-    } catch (err) {
-      setCorrectionFeedback({ type: 'error', text: 'Failed to submit correction request. Please try again.' });
-    } finally {
-      setCorrectionSubmitting(false);
-    }
   };
 
   return (
@@ -431,7 +364,7 @@ export const CinemaAttendanceGrid = ({
               </div>
             )}
 
-            {/* CASE D: SUBMITTED SESSION — CORRECTION AVAILABLE */}
+            {/* CASE D: SUBMITTED SESSION */}
             {isSessionSubmitted && (
               <div className="bg-blue-950/60 border-2 border-blue-500/80 p-4 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 shadow-xl">
                 <div className="flex items-center gap-3">
@@ -445,12 +378,6 @@ export const CinemaAttendanceGrid = ({
                     </p>
                   </div>
                 </div>
-                <button
-                  onClick={() => handleOpenCorrection()}
-                  className="bg-[#7C3AED] hover:bg-purple-700 text-white border border-purple-400 px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow whitespace-nowrap"
-                >
-                  <AlertCircle size={14} /> Request Correction
-                </button>
               </div>
             )}
           </div>
@@ -552,7 +479,6 @@ export const CinemaAttendanceGrid = ({
               const record = attendanceRecords.find(r => r.student_id === m.id);
               const status = record?.status || 'UNMARKED';
               const seatId = `A${idx + 1 < 10 ? '0' + (idx + 1) : idx + 1}`;
-              const isPending = pendingCorrections.some(p => p.student_id === m.id || p.roll_number === m.roll_number);
 
               return (
                 <div
@@ -578,11 +504,6 @@ export const CinemaAttendanceGrid = ({
                       Seat {seatId}
                     </span>
                     <div className="flex items-center gap-1">
-                      {isPending && (
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700">
-                          PENDING
-                        </span>
-                      )}
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
                         status === 'PRESENT' ? 'bg-emerald-600 text-white' :
                         status === 'ABSENT' ? 'bg-rose-600 text-white' :
@@ -628,21 +549,7 @@ export const CinemaAttendanceGrid = ({
                         Absent
                       </button>
                     </div>
-                  ) : (
-                    /* ONLY SHOW CORRECT BUTTON IF THE SESSION WAS ACTUALLY SUBMITTED AND STUDENT HAS STATUS */
-                    isSessionSubmitted && (status === 'PRESENT' || status === 'ABSENT') && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenCorrection(m.id);
-                        }}
-                        className="w-full mt-1 py-1 bg-[#162345] hover:bg-[#1E293B] text-cyan-300 border border-cyan-800 rounded text-[9px] font-bold cursor-pointer transition-all flex items-center justify-center gap-1"
-                      >
-                        <AlertCircle size={10} /> Correct
-                      </button>
-                    )
-                  )}
+                  ) : null}
                 </div>
               );
             })}
@@ -680,16 +587,6 @@ export const CinemaAttendanceGrid = ({
               <span className="text-blue-300 font-semibold">🔒 Attendance has been submitted and is locked.</span>
             )}
           </div>
-
-          {/* REQUEST CORRECTION BUTTON SHOWN ONLY AFTER ATTENDANCE IS SUBMITTED */}
-          {isSessionSubmitted && (
-            <button
-              onClick={() => handleOpenCorrection()}
-              className="bg-[#7C3AED] hover:bg-purple-700 text-white text-xs font-bold px-4 py-2 rounded-xl shadow border border-purple-400 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <AlertCircle size={14} /> Request Correction
-            </button>
-          )}
         </div>
       )}
 
@@ -891,146 +788,6 @@ export const CinemaAttendanceGrid = ({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* REQUIREMENT: CORRECTION REQUEST MODAL FOR SUBMITTED ATTENDANCE ONLY */}
-      {showCorrectionModal && isSessionSubmitted && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#111C35] max-w-md w-full rounded-2xl p-6 shadow-2xl border-2 border-purple-500 space-y-4">
-            <div className="flex justify-between items-center border-b border-[#23355D] pb-3">
-              <div>
-                <span className="text-[10px] font-bold text-purple-400 uppercase tracking-wider block font-mono">OFFICIAL CORRECTION WORKFLOW</span>
-                <h3 className="font-serif font-bold text-lg text-white">Request Attendance Correction</h3>
-              </div>
-              <button
-                onClick={() => setShowCorrectionModal(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {correctionFeedback && (
-              <div className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 ${
-                correctionFeedback.type === 'success'
-                  ? 'bg-emerald-950/70 border border-emerald-600 text-emerald-300'
-                  : 'bg-rose-950/70 border border-rose-600 text-rose-300'
-              }`}>
-                {correctionFeedback.type === 'success' ? <CheckCircle size={15} /> : <AlertCircle size={15} />}
-                {correctionFeedback.text}
-              </div>
-            )}
-
-            {submittedMembers.length === 0 ? (
-              <div className="p-4 bg-amber-950/60 border border-amber-700 text-amber-300 rounded-xl text-xs space-y-2">
-                <p className="font-bold">⚠️ No submitted student attendance records found.</p>
-                <p className="text-slate-300">Correction requests are only available for submitted PRESENT or ABSENT records.</p>
-                <div className="pt-2 flex justify-end">
-                  <button
-                    onClick={() => setShowCorrectionModal(false)}
-                    className="px-4 py-1.5 bg-[#162345] hover:bg-[#1E293B] text-white rounded-lg text-xs font-bold"
-                  >
-                    Close
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleCorrectionSubmit} className="space-y-3.5 text-xs">
-                <div>
-                  <label className="block font-bold text-slate-400 mb-1">Selected Program</label>
-                  <p className="p-2.5 bg-[#0D162B] border border-[#23355D] rounded-xl text-white font-bold">
-                    {selectedEvent?.title} ({selectedEvent?.event_date})
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-300 mb-1">Select Student *</label>
-                  <select
-                    value={correctionStudentId}
-                    onChange={(e) => {
-                      const sid = parseInt(e.target.value);
-                      setCorrectionStudentId(sid);
-                      const rec = attendanceRecords.find(r => r.student_id === sid);
-                      setCorrectionRequestedStatus(rec?.status === 'PRESENT' ? 'ABSENT' : 'PRESENT');
-                    }}
-                    required
-                    className="w-full p-2.5 bg-[#0D162B] border border-[#23355D] rounded-xl text-white font-bold"
-                  >
-                    {submittedMembers.map(m => {
-                      const rec = attendanceRecords.find(r => r.student_id === m.id);
-                      const isPending = pendingCorrections.some(p => p.student_id === m.id || p.roll_number === m.roll_number);
-                      return (
-                        <option key={m.id} value={m.id} disabled={isPending}>
-                          {m.roll_number} - {m.student_name} (Current: {rec?.status || 'UNMARKED'}){isPending ? ' — [Pending Request]' : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-bold text-slate-400 mb-1">Current Status</label>
-                    <div className="p-2.5 bg-[#0D162B] border border-[#23355D] rounded-xl text-center font-bold">
-                      <span className={`px-2.5 py-1 rounded text-[11px] font-bold uppercase ${
-                        attendanceRecords.find(r => r.student_id === parseInt(correctionStudentId))?.status === 'PRESENT'
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-rose-600 text-white'
-                      }`}>
-                        {attendanceRecords.find(r => r.student_id === parseInt(correctionStudentId))?.status || 'UNMARKED'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-300 mb-1">Requested Status *</label>
-                    <select
-                      value={correctionRequestedStatus}
-                      onChange={(e) => setCorrectionRequestedStatus(e.target.value)}
-                      className="w-full p-2.5 bg-[#0D162B] border border-[#23355D] rounded-xl text-white font-bold"
-                    >
-                      <option value="PRESENT">PRESENT</option>
-                      <option value="ABSENT">ABSENT</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-300 mb-1">Official Reason for Correction *</label>
-                  <textarea
-                    rows={3}
-                    required
-                    value={correctionReason}
-                    onChange={(e) => setCorrectionReason(e.target.value)}
-                    placeholder="e.g. Student was on medical duty during roll call / Clash with university lab exam..."
-                    className="w-full p-2.5 bg-[#0D162B] border border-[#23355D] rounded-xl text-white placeholder-slate-500"
-                  />
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowCorrectionModal(false)}
-                    className="px-3.5 py-2 text-slate-400 hover:text-white"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={correctionSubmitting}
-                    className="px-5 py-2 bg-[#7C3AED] hover:bg-purple-700 text-white font-bold rounded-xl shadow border border-purple-400 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                  >
-                    {correctionSubmitting ? (
-                      <><span className="animate-spin w-3 h-3 border-2 border-white border-t-transparent rounded-full"></span> Submitting...</>
-                    ) : (
-                      <><Send size={13} /> Submit to Coordinator</>
-                    )}
-                  </button>
-                </div>
-              </form>
-            )}
           </div>
         </div>
       )}

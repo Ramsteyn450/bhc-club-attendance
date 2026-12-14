@@ -32,7 +32,7 @@ function AppContent() {
       return 'dashboard';
     }
     if (role === 'COORDINATOR') {
-      if (['analytics', 'corrections', 'od_reports', 'od-reports'].includes(path)) {
+      if (['analytics', 'od_reports', 'od-reports'].includes(path)) {
         return path === 'od-reports' ? 'od_reports' : path;
       }
       return 'dashboard';

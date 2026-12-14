@@ -7,7 +7,7 @@ from datetime import datetime, date, time, timedelta
 from flask import Blueprint, request, jsonify, current_app
 from werkzeug.utils import secure_filename
 from sqlalchemy.exc import IntegrityError
-from models import db, Club, Student, Event, AttendanceSession, AttendanceRecord, AttendanceCorrection, DispatchRecord, ActivityLog, IST, parse_event_start_time
+from models import db, Club, Student, Event, AttendanceSession, AttendanceRecord, DispatchRecord, ActivityLog, IST, parse_event_start_time
 from utils.auth import get_current_user, role_required, enforce_club_access
 import openpyxl
 
@@ -653,24 +653,11 @@ def delete_club_event(event_id):
     if not authorized:
         return jsonify({'message': err_msg}), 403
 
-    # RULE: Pending correction requests must prevent destructive deletion
+    # Check for attendance history or dispatch history
     sessions = AttendanceSession.query.filter_by(event_id=event.id).all()
     session_ids = [s.id for s in sessions]
     records = AttendanceRecord.query.filter(AttendanceRecord.session_id.in_(session_ids)).all() if session_ids else []
-    record_ids = [r.id for r in records]
 
-    if record_ids:
-        pending_corrections = AttendanceCorrection.query.filter(
-            AttendanceCorrection.record_id.in_(record_ids),
-            AttendanceCorrection.review_status == 'PENDING'
-        ).count()
-        if pending_corrections > 0:
-            return jsonify({
-                'code': 'PENDING_CORRECTIONS_EXIST',
-                'message': 'Cannot delete or cancel program while correction requests are pending Coordinator review.'
-            }), 400
-
-    # Check for attendance history or dispatch history
     has_attendance = len(records) > 0
     has_dispatches = DispatchRecord.query.filter_by(event_id=event.id).count() > 0
 

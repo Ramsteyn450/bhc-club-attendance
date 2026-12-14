@@ -374,32 +374,6 @@ export const api = {
     } catch (e) { return null; }
   },
 
-  getCorrectionRequests: async () => {
-    try {
-      const res = await fetch(`${API_BASE_URL}/reports/correction-requests`, { headers: getAuthHeaders() });
-      if (!res.ok) throw new Error('Fetch failed');
-      return await res.json();
-    } catch (e) { return null; }
-  },
-
-  processCorrectionRequest: async (reqId, action = 'APPROVE', rejectionReason = '') => {
-    const res = await fetch(`${API_BASE_URL}/reports/correction-requests/${reqId}/action`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ action, rejection_reason: rejectionReason })
-    });
-    return await res.json();
-  },
-
-  submitCorrectionRequest: async (correctionData) => {
-    const res = await fetch(`${API_BASE_URL}/attendance/corrections/request`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(correctionData)
-    });
-    return await res.json();
-  },
-
   getAttendance: async (eventId) => {
     try {
       const res = await fetch(`${API_BASE_URL}/attendance/event/${eventId}`, { headers: getAuthHeaders() });

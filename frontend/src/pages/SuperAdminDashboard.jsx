@@ -684,7 +684,6 @@ export const SuperAdminDashboard = ({ activeTab = 'dashboard' }) => {
               <option value="CREATE_PROGRAM">CREATE_PROGRAM</option>
               <option value="SUBMIT_ATTENDANCE">SUBMIT_ATTENDANCE</option>
               <option value="ADD_STUDENT_MEMBER">ADD_STUDENT_MEMBER</option>
-              <option value="APPROVE_ATTENDANCE_CORRECTION">APPROVE_CORRECTION</option>
               <option value="DISPATCH_OD_REPORT">DISPATCH_OD_REPORT</option>
               <option value="FORGOT_PASSWORD_REQUEST">FORGOT_PASSWORD_REQUEST</option>
               <option value="PASSWORD_RESET_BY_ADMIN">PASSWORD_RESET_BY_ADMIN</option>
